@@ -1,0 +1,24 @@
+{
+  "name": "brightdata-stress-test",
+  "version": "1.0.0",
+  "description": "Live benchmark: raw HTTP vs Bright Data MCP tools on bot-protected sites",
+  "type": "module",
+  "engines": { "node": ">=22.0.0" },
+  "scripts": {
+    "demo": "tsx src/demo.ts",
+    "demo:verbose": "DEBUG=brightdata:* tsx src/demo.ts",
+    "typecheck": "tsc --noEmit",
+    "postinstall": "npx --yes @brightdata/mcp@latest --version 2>/dev/null || true"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.52.0",
+    "@modelcontextprotocol/sdk": "1.12.0",
+    "zod": "3.23.8",
+    "dotenv": "16.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.0"
+  }
+}

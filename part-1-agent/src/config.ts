@@ -1,0 +1,26 @@
+import 'dotenv/config';
+
+function requireEnv(name: string, helpUrl: string): string {
+  const value = process.env[name];
+  if (!value) {
+    console.error(`\n[error] Missing required environment variable: ${name}`);
+    console.error(`  Get yours at: ${helpUrl}`);
+    console.error(`  Copy .env.example to .env and fill in your keys.\n`);
+    process.exit(1);
+  }
+  return value;
+}
+
+export const ANTHROPIC_API_KEY = requireEnv(
+  'ANTHROPIC_API_KEY',
+  'https://console.anthropic.com/settings/keys'
+);
+
+export const BRIGHTDATA_API_TOKEN = requireEnv(
+  'BRIGHTDATA_API_TOKEN',
+  'https://brightdata.com → Account → API Token (free tier: 5,000 req/month)'
+);
+
+export const POLLING_TIMEOUT = parseInt(process.env.BRIGHTDATA_POLLING_TIMEOUT ?? '120', 10);
+export const GROUPS = process.env.BRIGHTDATA_GROUPS ?? 'browser';
+export const MCP_LOG_LEVEL = 'error' as const;
