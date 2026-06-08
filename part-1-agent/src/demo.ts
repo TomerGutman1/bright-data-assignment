@@ -132,7 +132,7 @@ ${JSON.stringify(summary, null, 2)}
 Raw HTTP success: ${baselineWins}/${rows.length}
 ${comparisonNote}Bright Data MCP success: ${bdWins}/${rows.length}
 
-Write a 3-sentence GTM insight starting with "Based on these results..." that explains what this means for a developer choosing a web scraping solution for a production data pipeline. ${fcConfigured ? 'Compare all three methods.' : 'Focus on Raw HTTP vs Bright Data.'}`;
+Write a 3-sentence GTM insight starting with "Based on these results..." that explains what this means for a developer choosing a web scraping solution for a production data pipeline. ${fcConfigured ? 'Compare all three methods.' : 'Focus on Raw HTTP vs Bright Data.'} Output plain prose only — no markdown headers, no bullet points, no titles. Start immediately with "Based on these results".`;
 
   const eq = '═'.repeat(TOTAL);
   console.log(`\n${eq}`);
