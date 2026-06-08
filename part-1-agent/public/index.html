@@ -78,20 +78,26 @@
       <section class="scoreboard" id="score-bar" style="display:none" aria-label="Score comparison">
         <div class="score-side raw"
              data-tip-title="Raw HTTP Score"
-             data-tip="Number of targets where a plain fetch() call extracted real data without Bright Data. Uses realistic browser headers but no proxy rotation or CAPTCHA solving.">
+             data-tip="Plain fetch() with browser headers. Free, fast, zero dependencies — but most bot-protected sites block it outright. This is the baseline every developer starts with.">
           <div class="score-method">Raw HTTP <span class="score-tech">fetch()</span></div>
           <div class="score-num" id="score-raw">0/3</div>
-          <div class="score-hint">unassisted</div>
+          <div class="score-hint">free · unassisted</div>
         </div>
-        <div class="score-vs">
-          <span>VS</span>
+        <div class="score-vs"><span>VS</span></div>
+        <div class="score-side fc"
+             data-tip-title="Firecrawl Score"
+             data-tip="Firecrawl — open-source scraping API with built-in proxies and headless browser. Simple to integrate, great docs, free tier (500 pages/month). Direct competitor benchmarked here. ~$0.004/page on pay-as-you-go.">
+          <div class="score-method">Firecrawl <span class="score-tech">API</span></div>
+          <div class="score-num" id="score-fc">—</div>
+          <div class="score-hint">paid · ~$0.004/page</div>
         </div>
+        <div class="score-vs"><span>VS</span></div>
         <div class="score-side bd"
              data-tip-title="Bright Data MCP Score"
-             data-tip="Number of targets successfully scraped using Bright Data's MCP tools — residential IP rotation (400M+ IPs), real Chromium browser, automatic CAPTCHA solving, and anti-bot fingerprint evasion.">
+             data-tip="Bright Data's MCP tools — 400M+ residential IPs, real Chromium browser, automatic CAPTCHA solving, SOC2 compliance. Enterprise-grade infrastructure with per-request pricing. The agent (Claude) decides which tool to call.">
           <div class="score-method">Bright Data <span class="score-tech">MCP</span></div>
           <div class="score-num" id="score-bd">0/3</div>
-          <div class="score-hint">residential IPs + browser</div>
+          <div class="score-hint">enterprise · residential IPs</div>
         </div>
       </section>
 

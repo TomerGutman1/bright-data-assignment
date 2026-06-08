@@ -24,6 +24,9 @@
   --purple:      #a78bfa;
   --teal:        #2dd4bf;
   --grey:        #5a6880;
+  --firecrawl:      #f97316;
+  --firecrawl-dim:  rgba(249, 115, 22, 0.10);
+  --firecrawl-glow: rgba(249, 115, 22, 0.25);
 
   --text:        #dde4f0;
   --text-dim:    #4a5870;
@@ -357,8 +360,10 @@ main {
 }
 
 .score-side.raw { background: rgba(90, 104, 128, 0.04); }
+.score-side.fc  { background: rgba(249, 115, 22, 0.04); }
 .score-side.bd  { background: rgba(77, 158, 255, 0.04); }
 
+.score-side.fc.winning { background: rgba(249, 115, 22, 0.07); }
 .score-side.bd.winning { background: rgba(0, 217, 126, 0.06); }
 
 .score-method {
@@ -389,6 +394,7 @@ main {
 }
 
 .score-side.raw .score-num.has-wins { color: var(--text); }
+.score-side.fc  .score-num.has-wins { color: var(--firecrawl); text-shadow: 0 0 20px var(--firecrawl-glow); }
 .score-side.bd  .score-num.has-wins { color: var(--success); text-shadow: 0 0 20px var(--success-glow); }
 
 .score-hint {
@@ -555,10 +561,19 @@ main {
 }
 
 .col-side.raw-side {
-  flex: 0 0 220px;
+  flex: 0 0 190px;
   border-right: 1px solid var(--border);
   background: rgba(255,255,255,0.01);
 }
+
+.col-side.fc-side {
+  flex: 0 0 190px;
+  border-right: 1px solid var(--border);
+  background: rgba(249,115,22,0.02);
+}
+
+.col-side.fc-side .col-label { color: var(--firecrawl); opacity: 0.8; }
+.col-side.fc-side .bstat-val.success { color: var(--firecrawl); }
 
 .col-side.bd-side {
   flex: 1;

@@ -26,3 +26,4 @@ export const GROUPS = process.env.BRIGHTDATA_GROUPS ?? 'browser';
 export const MCP_LOG_LEVEL = 'error' as const;
 export const MAX_USD = parseFloat(process.env.MAX_USD ?? '1.00');
 export const PORT = parseInt(process.env.PORT ?? '3456', 10);
+export const FIRECRAWL_API_KEY = process.env.FIRECRAWL_API_KEY ?? '';

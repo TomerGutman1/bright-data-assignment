@@ -4,6 +4,7 @@ export type RunEvent =
   | { type: 'run:start'; targets: string[] }
   | { type: 'target:start'; index: number; name: string; url: string }
   | { type: 'baseline:done'; index: number; blocked: boolean; dataExtracted: boolean; latencyMs: number; status: number }
+  | { type: 'firecrawl:done'; index: number; blocked: boolean; dataExtracted: boolean; latencyMs: number; statusCode: number; configured: boolean }
   | { type: 'agent:text'; index: number; text: string }
   | { type: 'tool:call'; index: number; toolName: string; displayUrl: string }
   | { type: 'tool:result'; index: number; toolName: string; chars: number; truncated: boolean; durationMs: number; status: 'ok' | 'timeout' | 'error' | 'blocked' }
@@ -12,7 +13,7 @@ export type RunEvent =
   | { type: 'budget:abort'; cumulativeCostUsd: number; maxUsd: number }
   | { type: 'target:done'; index: number; success: boolean; itemsExtracted: number; latencyMs: number; toolsUsed: string[]; error: string | null }
   | { type: 'synthesis:text'; text: string }
-  | { type: 'run:done'; scoreRaw: number; scoreBd: number; totalTargets: number; totalCostUsd: number; totalInputTokens: number; totalOutputTokens: number; runId: string };
+  | { type: 'run:done'; scoreRaw: number; scoreFirecrawl: number; scoreBd: number; totalTargets: number; totalCostUsd: number; totalInputTokens: number; totalOutputTokens: number; runId: string };
 
 class RunEventBus extends EventEmitter {
   emitRun(event: RunEvent): void {

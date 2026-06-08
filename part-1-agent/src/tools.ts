@@ -34,12 +34,29 @@ export const BrightDataResultSchema = z.object({
 export type BrightDataResult = z.infer<typeof BrightDataResultSchema>;
 
 // ─────────────────────────────────────────────────
+// Firecrawl result
+// ─────────────────────────────────────────────────
+export const FirecrawlResultSchema = z.object({
+  url: z.string(),
+  method: z.literal('firecrawl'),
+  success: z.boolean(),
+  contentLength: z.number(),
+  dataExtracted: z.boolean(),
+  latencyMs: z.number(),
+  startedAt: z.string(),
+  creditCost: z.number(),
+  error: z.string().nullable(),
+});
+export type FirecrawlResult = z.infer<typeof FirecrawlResultSchema>;
+
+// ─────────────────────────────────────────────────
 // One row per target site
 // ─────────────────────────────────────────────────
 export const ComparisonRowSchema = z.object({
   target: z.string(),
   url: z.string(),
   baseline: BaselineResultSchema,
+  firecrawl: FirecrawlResultSchema,
   brightData: BrightDataResultSchema,
   timeDeltaMs: z.number(),
 });

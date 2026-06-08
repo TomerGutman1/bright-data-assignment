@@ -9,6 +9,7 @@ let totalTargets = 3;
 let scoresInitialized = false;
 let runStartMs = null;
 let elapsedTimer = null;
+let firecrawlConfigured = null; // null = unknown, true/false set on first firecrawl:done
 
 // ─── Tool metadata ────────────────────────────────────────────────────────────
 const TOOL_META = {
@@ -138,25 +139,31 @@ function stopElapsed() {
 // ─── Score board ──────────────────────────────────────────────────────────────
 function updateScores() {
   const rawWins = targets.filter(t => t && t.rawSuccess).length;
+  const fcWins  = targets.filter(t => t && t.fcSuccess).length;
   const bdWins  = targets.filter(t => t && t.bdSuccess).length;
 
   const rawEl = document.getElementById('score-raw');
+  const fcEl  = document.getElementById('score-fc');
   const bdEl  = document.getElementById('score-bd');
+  const fcSide = document.querySelector('.score-side.fc');
   const bdSide = document.querySelector('.score-side.bd');
 
-  if (rawEl) {
-    rawEl.textContent = `${rawWins}/${totalTargets}`;
-    rawEl.className = 'score-num' + (rawWins > 0 ? ' has-wins' : '');
+  if (rawEl) { rawEl.textContent = `${rawWins}/${totalTargets}`; rawEl.className = 'score-num' + (rawWins > 0 ? ' has-wins' : ''); }
+
+  if (fcEl) {
+    if (firecrawlConfigured === false) {
+      fcEl.textContent = '—'; fcEl.className = 'score-num';
+    } else {
+      fcEl.textContent = `${fcWins}/${totalTargets}`;
+      fcEl.className = 'score-num' + (fcWins > 0 ? ' has-wins' : '');
+    }
   }
-  if (bdEl) {
-    bdEl.textContent = `${bdWins}/${totalTargets}`;
-    bdEl.className = 'score-num' + (bdWins > 0 ? ' has-wins' : '');
-  }
+  if (fcSide) fcSide.classList.toggle('winning', firecrawlConfigured && fcWins > rawWins);
+
+  if (bdEl) { bdEl.textContent = `${bdWins}/${totalTargets}`; bdEl.className = 'score-num' + (bdWins > 0 ? ' has-wins' : ''); }
   if (bdSide) {
     bdSide.classList.toggle('winning', bdWins > rawWins);
-    if (bdWins === totalTargets && totalTargets > 0) {
-      bdSide.classList.add('all-won');
-    }
+    if (bdWins === totalTargets && totalTargets > 0) bdSide.classList.add('all-won');
   }
 }
 
@@ -186,19 +193,19 @@ function initTarget(index, name, url) {
       <span class="target-name">${name}</span>
       <span class="target-url-chip"
             data-tip-title="Target URL"
-            data-tip="The exact URL being tested. Both methods (raw fetch and Bright Data MCP) hit this same URL in the same run — timestamps in the terminal confirm simultaneity."
+            data-tip="All three methods hit this exact URL in the same run. Timestamps in the terminal confirm simultaneity — this is not sequential testing with stale caches."
             title="${url}">${host}</span>
       <span class="pill pending" id="pill-${index}">pending</span>
     </div>
 
     <div class="target-body">
-      <!-- Left: Raw HTTP -->
+      <!-- Col 1: Raw HTTP -->
       <div class="col-side raw-side">
         <div class="col-label">
           Raw HTTP
           <span class="col-label-badge"
                 data-tip-title="Raw fetch()"
-                data-tip="A plain HTTPS request using realistic browser headers (User-Agent, Accept, Sec-Fetch-*). No proxies, no CAPTCHA solving, no browser fingerprinting workarounds. This is what any developer's first attempt looks like.">
+                data-tip="A plain HTTPS request with realistic browser headers. No proxies, no CAPTCHA solving, no fingerprinting workarounds. Free — but most bot-protected sites block it outright.">
             fetch()
           </span>
         </div>
@@ -207,13 +214,28 @@ function initTarget(index, name, url) {
         </div>
       </div>
 
-      <!-- Right: Bright Data -->
+      <!-- Col 2: Firecrawl -->
+      <div class="col-side fc-side">
+        <div class="col-label">
+          Firecrawl
+          <span class="col-label-badge"
+                data-tip-title="Firecrawl API"
+                data-tip="Open-source scraping API (github.com/mendableai/firecrawl, 40K+ stars). Built-in proxies, headless browser, and markdown extraction. Free tier: 500 pages/month. ~$0.004/page pay-as-you-go. Direct Bright Data competitor.">
+            API
+          </span>
+        </div>
+        <div id="firecrawl-${index}" class="baseline-stats">
+          <span style="color:var(--text-dim);font-family:var(--font-mono);font-size:11px">waiting…</span>
+        </div>
+      </div>
+
+      <!-- Col 3: Bright Data -->
       <div class="col-side bd-side">
         <div class="col-label">
           Bright Data MCP
           <span class="col-label-badge"
                 data-tip-title="MCP Tool Calls"
-                data-tip="Model Context Protocol — Claude calls Bright Data's scraping tools as structured function calls. Each tool routes through 400M+ residential IPs with real Chromium and automatic CAPTCHA solving.">
+                data-tip="Model Context Protocol — Claude calls Bright Data's scraping tools as structured function calls. Routes through 400M+ residential IPs with real Chromium and automatic CAPTCHA solving.">
             claude-sonnet-4-6
           </span>
         </div>
@@ -259,8 +281,8 @@ function initTarget(index, name, url) {
     toolCalls: {},
     reasoning: '',
     inputTokens: 0, outputTokens: 0, cacheRead: 0, costUsd: 0,
-    rawSuccess: false, bdSuccess: false,
-    rawLatencyMs: null, bdLatencyMs: null,
+    rawSuccess: false, fcSuccess: false, bdSuccess: false,
+    rawLatencyMs: null, fcLatencyMs: null, bdLatencyMs: null,
   };
 }
 
@@ -407,6 +429,45 @@ function handleEvent(e) {
       if (emptyState) emptyState.remove();
       initTarget(e.index, e.name, e.url);
       setPill(e.index, 'running');
+      break;
+    }
+
+    case 'firecrawl:done': {
+      firecrawlConfigured = e.configured;
+      const fcEl = document.getElementById(`firecrawl-${e.index}`);
+      const t = targets[e.index];
+      if (t) { t.fcSuccess = e.dataExtracted; t.fcLatencyMs = e.latencyMs; }
+      if (fcEl) {
+        fcEl.innerHTML = '';
+        if (!e.configured) {
+          const row = document.createElement('div'); row.className = 'bstat';
+          const key = document.createElement('span'); key.className = 'bstat-key'; key.textContent = 'Status';
+          const val = document.createElement('span'); val.className = 'bstat-val muted';
+          val.textContent = 'not configured';
+          val.dataset.tipTitle = 'Firecrawl Not Configured';
+          val.dataset.tip = 'Add FIRECRAWL_API_KEY to .env to enable the 3-way comparison. Free tier at firecrawl.dev — 500 pages/month.';
+          row.appendChild(key); row.appendChild(val); fcEl.appendChild(row);
+        } else {
+          const stats = [
+            { key: 'Status',    val: `${e.statusCode || ''}${e.blocked ? ' (BLOCKED)' : e.dataExtracted ? ' (ok)' : ' (no data)'}`, cls: e.blocked ? 'blocked' : e.dataExtracted ? 'success' : '',
+              tipTitle: e.blocked ? 'Firecrawl Blocked' : 'Firecrawl Response',
+              tip: e.blocked ? 'Firecrawl was blocked by the site\'s bot detection — its proxy pool didn\'t bypass this challenge.' : 'Firecrawl successfully retrieved the page.' },
+            { key: 'Data',      val: e.dataExtracted ? 'YES' : 'NO', cls: e.dataExtracted ? 'success' : 'blocked',
+              tipTitle: 'Data Extracted', tip: 'Whether meaningful, structured data was found in Firecrawl\'s response (prices, ratings, descriptions — not just raw HTML).' },
+            { key: 'Latency',   val: e.latencyMs > 0 ? fmtMs(e.latencyMs) : '—', cls: 'muted',
+              tipTitle: 'Firecrawl Latency', tip: 'Time from API request to full response. Firecrawl runs in parallel with raw HTTP, adding no wall-clock time to the overall run.' },
+          ];
+          stats.forEach(s => {
+            const row = document.createElement('div'); row.className = 'bstat';
+            const key = document.createElement('span'); key.className = 'bstat-key'; key.textContent = s.key;
+            const val = document.createElement('span'); val.className = `bstat-val ${s.cls}`; val.textContent = s.val;
+            val.dataset.tipTitle = s.tipTitle; val.dataset.tip = s.tip;
+            row.appendChild(key); row.appendChild(val); fcEl.appendChild(row);
+          });
+        }
+      }
+      updateScores();
+      if (t) updateLatencyBars(e.index);
       break;
     }
 
@@ -572,6 +633,7 @@ function handleEvent(e) {
 
       updateBudget(e.totalCostUsd, maxUsd);
       document.getElementById('score-raw').textContent = `${e.scoreRaw}/${e.totalTargets}`;
+      if (firecrawlConfigured) document.getElementById('score-fc').textContent = `${e.scoreFirecrawl}/${e.totalTargets}`;
       document.getElementById('score-bd').textContent  = `${e.scoreBd}/${e.totalTargets}`;
       updateScores();
 
