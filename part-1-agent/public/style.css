@@ -1004,6 +1004,41 @@ main {
   .header-meta { display: none; }
 }
 
+/* ─── Empty state ─────────────────────────────────────────────────────────── */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 48px 24px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: center;
+}
+
+.empty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  animation: tl-spin 1.5s ease-in-out infinite;
+  margin-bottom: 4px;
+}
+
+.empty-sub {
+  font-size: 10px;
+  color: var(--text-dim);
+  opacity: 0.6;
+}
+
+.empty-sub code {
+  font-family: var(--font-mono);
+  background: var(--surface3);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
 /* ─── Utility ─────────────────────────────────────────────────────────────── */
 .mono { font-family: var(--font-mono) !important; }
 [data-tip-title], [data-tip] { cursor: default; }

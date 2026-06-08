@@ -37,6 +37,13 @@ export function detectBlock(body: string, status: number): boolean {
 export function extractDataSignal(url: string, body: string): boolean {
   const lower = body.toLowerCase();
 
+  if (url.includes('amazon.com')) {
+    // Amazon blocks scrapers with 503/CAPTCHA — real data has a price and title
+    return (
+      (lower.includes('$') || lower.includes('price')) &&
+      lower.includes('add to cart')
+    );
+  }
   if (url.includes('linkedin.com')) {
     return (
       lower.includes('employees') ||

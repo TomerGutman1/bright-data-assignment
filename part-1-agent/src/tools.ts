@@ -89,6 +89,12 @@ export function detectIncompleteRender(ariaSnapshot: string, targetUrl: string):
 
   const lower = ariaSnapshot.toLowerCase();
 
+  if (targetUrl.includes('amazon.com')) {
+    // Amazon product page — real render has price, title, and Add to Cart
+    const hasContent = lower.includes('add to cart') || lower.includes('asin') || lower.includes('price');
+    return !hasContent;
+  }
+
   if (targetUrl.includes('linkedin.com')) {
     const hasInteractive = ['button', 'link', 'heading'].some(el => lower.includes(el));
     return !hasInteractive;

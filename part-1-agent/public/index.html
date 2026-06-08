@@ -96,7 +96,13 @@
       </section>
 
       <!-- ── Target cards ── -->
-      <div id="targets"></div>
+      <div id="targets">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-dot"></div>
+          <span>Waiting for run to start…</span>
+          <span class="empty-sub">The agent will appear here once <code>npm run demo</code> begins.</span>
+        </div>
+      </div>
 
       <!-- ── GTM Synthesis ── -->
       <section class="synthesis-card" id="synthesis-card" style="display:none">

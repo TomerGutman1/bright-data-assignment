@@ -135,7 +135,9 @@ function pruneHistory(messages: Anthropic.Messages.MessageParam[]): Anthropic.Me
       };
     }
 
-    // Stub text reasoning in old assistant turns; preserve tool_use blocks (API requires pairing)
+    // Stub text reasoning AND tool_use inputs in old assistant turns.
+    // ID + name are preserved so tool_result pairing still works.
+    // Stubbing input: {} removes URL/args which can be hundreds of tokens each.
     if (assistantToStub.has(i) && Array.isArray(msg.content)) {
       return {
         ...msg,
@@ -150,7 +152,11 @@ function pruneHistory(messages: Anthropic.Messages.MessageParam[]): Anthropic.Me
             const origLen = String((block as { text: unknown }).text ?? '').length;
             return { type: 'text' as const, text: `[reasoning — ${origLen} chars]` };
           }
-          return block; // preserve tool_use blocks
+          if (type === 'tool_use') {
+            const b = block as { type: string; id: string; name: string; input: unknown };
+            return { type: 'tool_use' as const, id: b.id, name: b.name, input: {} };
+          }
+          return block;
         }),
       };
     }
@@ -363,6 +369,7 @@ After completing the task (or determining you cannot), return a JSON object ONLY
       const result: ToolCallResult = await callToolWithTimeout(client, toolName, toolArgs);
       let toolOutput: string;
       let toolStatus: 'ok' | 'timeout' | 'error' | 'blocked' = 'ok';
+      let truncated = false;
 
       if (result.status === 'timeout') {
         console.log(`  [timeout] ${toolName} exceeded 120s — marking and continuing`);
@@ -402,39 +409,29 @@ After completing the task (or determining you cannot), return a JSON object ONLY
           toolOutput = text;
         }
 
-        // A4: token-aware cap (~6K tokens = 24K chars). Snapshots and markdown are compact;
-        // this is a safety net for any unexpectedly large responses.
+        // A4: token-aware cap (~6K tokens = 24K chars)
         const MAX_CHARS = 24_000;
-        const truncated = toolOutput.length > MAX_CHARS;
+        truncated = toolOutput.length > MAX_CHARS;
         if (truncated) {
           toolOutput =
             toolOutput.slice(0, MAX_CHARS) +
             `\n[truncated — ${toolOutput.length} total chars, first ${MAX_CHARS} shown]`;
         }
+      }
 
+      // Single unified emit for all tool result paths (ok / retry-success / timeout / error)
+      if (toolStatus === 'ok') {
         console.log(`  [ok] ${toolName} → ${toolOutput.length} chars in ${result.durationMs}ms`);
-        emit({
-          type: 'tool:result',
-          index: targetIndex,
-          toolName,
-          chars: toolOutput.length,
-          truncated,
-          durationMs: result.durationMs,
-          status: toolStatus,
-        });
       }
-
-      if (toolStatus !== 'ok') {
-        emit({
-          type: 'tool:result',
-          index: targetIndex,
-          toolName,
-          chars: 0,
-          truncated: false,
-          durationMs: result.durationMs,
-          status: toolStatus,
-        });
-      }
+      emit({
+        type: 'tool:result',
+        index: targetIndex,
+        toolName,
+        chars: toolStatus === 'ok' ? toolOutput.length : 0,
+        truncated,
+        durationMs: result.durationMs,
+        status: toolStatus,
+      });
 
       toolResults.push({
         type: 'tool_result',

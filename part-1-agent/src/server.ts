@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from 'http';
 import { readFileSync } from 'fs';
-import { join, dirname, extname } from 'path';
+import { join, dirname, extname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { exec } from 'child_process';
 import { bus } from './events.js';
@@ -54,8 +54,15 @@ export function startServer(): void {
 
     const filePath = url === '/' ? '/index.html' : url;
     const ext = extname(filePath);
+    const resolved = resolve(join(PUBLIC, filePath));
+    // Prevent path traversal — reject any path that escapes the public directory
+    if (!resolved.startsWith(resolve(PUBLIC) + '/') && resolved !== resolve(PUBLIC)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('Forbidden');
+      return;
+    }
     try {
-      const content = readFileSync(join(PUBLIC, filePath));
+      const content = readFileSync(resolved);
       res.writeHead(200, { 'Content-Type': MIME[ext] ?? 'text/plain' });
       res.end(content);
     } catch {
@@ -76,7 +83,7 @@ export function startServer(): void {
 
   server.listen(PORT, () => {
     console.log(`\n  Dashboard → http://localhost:${PORT}\n`);
-    exec(`open http://localhost:${PORT}`);
+    if (process.platform === 'darwin') exec(`open http://localhost:${PORT}`);
   });
 
   // Keep server alive after the run finishes until Ctrl+C.

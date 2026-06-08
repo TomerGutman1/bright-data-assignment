@@ -11,11 +11,11 @@ import type { BaselineResult, BrightDataResult, ComparisonRow, TargetSite } from
 
 const TARGETS: TargetSite[] = [
   {
-    name: 'LinkedIn — OpenAI Company Page',
-    url: 'https://www.linkedin.com/company/openai',
-    dataSignals: ['employee count', 'company description', 'job listings'],
-    expectedBlock: 'auth_wall',
-    task: 'Navigate to https://www.linkedin.com/company/openai and extract: company description, employee count, and any visible job listing titles. LinkedIn requires authentication for full data — note if you encounter an auth wall but extract whatever is publicly accessible. Return immediately with what you find after 1-2 tool calls.',
+    name: 'Amazon Product Page',
+    url: 'https://www.amazon.com/dp/B0CHWRXH8B',
+    dataSignals: ['product name', 'price', 'rating', 'review count'],
+    expectedBlock: 'cloudflare_captcha',
+    task: 'Navigate to https://www.amazon.com/dp/B0CHWRXH8B and extract: product name, current price, star rating, total review count, and availability status. If scrape_as_markdown returns the price and rating, return immediately as a success — do not make more than 2 tool calls.',
   },
   {
     name: 'Booking.com Hotel Search',
@@ -151,6 +151,29 @@ Write a 3-sentence GTM insight starting with "Based on these results..." that ex
   }
 
   process.stdout.write('\n');
+
+  // Business impact: cost-per-data-point + projection
+  const eq2 = '─'.repeat(COL + 2);
+  console.log(`\n  BUSINESS IMPACT — COST PER DATA POINT`);
+  console.log(`  ${eq2}`);
+  const successRows = rows.filter(r => r.brightData.success && r.brightData.dataExtracted.length > 0);
+  if (successRows.length > 0) {
+    const totalCost = budget.total;
+    const perTarget = totalCost / rows.length;
+    console.log(`\n  Target                       Items    $/item     Projected (10k/day)`);
+    console.log(`  ${'─'.repeat(68)}`);
+    for (const r of successRows) {
+      const items = r.brightData.dataExtracted.length;
+      const cost = perTarget; // approximate per-target cost
+      const perItem = cost / items;
+      const dailyCost = perItem * 10_000;
+      console.log(
+        `  ${r.target.slice(0, 28).padEnd(28)} ${String(items).padStart(4)}    $${perItem.toFixed(4).padStart(7)}    $${dailyCost.toFixed(2)}/day`
+      );
+    }
+    console.log(`\n  At scale: 10,000 data points costs ~$${(perTarget / (successRows[0]?.brightData.dataExtracted.length ?? 1) * 10_000).toFixed(2)}/day`);
+    console.log(`  Break-even if data feeds one analyst, one price alert, or one sales signal.`);
+  }
   console.log(`\n${eq}\n`);
 }
 
