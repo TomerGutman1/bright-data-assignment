@@ -1,7 +1,7 @@
 import { FIRECRAWL_API_KEY } from './config.js';
 import { emit } from './events.js';
-import { detectBlock, extractDataSignal } from './baseline.js';
-import type { FirecrawlResult } from './tools.js';
+import { detectBlock } from './baseline.js';
+import type { FirecrawlResult, TargetSite } from './tools.js';
 
 const FIRECRAWL_URL = 'https://api.firecrawl.dev/v1/scrape';
 
@@ -20,7 +20,8 @@ function notConfigured(url: string, startedAt: string): FirecrawlResult {
   };
 }
 
-export async function runFirecrawl(url: string, targetIndex: number): Promise<FirecrawlResult> {
+export async function runFirecrawl(target: TargetSite, targetIndex: number): Promise<FirecrawlResult> {
+  const url = target.url;
   const startedAt = new Date().toISOString();
   const t0 = performance.now();
 
@@ -61,7 +62,7 @@ export async function runFirecrawl(url: string, targetIndex: number): Promise<Fi
     const markdown = json.data?.markdown ?? '';
     const statusCode = json.data?.metadata?.statusCode ?? 200;
     const isBlocked = detectBlock(markdown, statusCode);
-    const hasData = !isBlocked && extractDataSignal(url, markdown);
+    const hasData = !isBlocked && target.hasData(markdown);
 
     emit({ type: 'firecrawl:done', index: targetIndex, blocked: isBlocked, dataExtracted: hasData, latencyMs, statusCode, configured: true });
 

@@ -1,4 +1,4 @@
-import type { BaselineResult } from './tools.js';
+import type { BaselineResult, TargetSite } from './tools.js';
 import { emit } from './events.js';
 
 const BLOCK_PATTERNS = [
@@ -34,33 +34,8 @@ export function detectBlock(body: string, status: number): boolean {
   return BLOCK_PATTERNS.some(p => lower.includes(p));
 }
 
-export function extractDataSignal(url: string, body: string): boolean {
-  const lower = body.toLowerCase();
-
-  if (url.includes('amazon.com')) {
-    // Amazon blocks scrapers with 503/CAPTCHA — real data has a price and title
-    return (
-      (lower.includes('$') || lower.includes('price')) &&
-      lower.includes('add to cart')
-    );
-  }
-  if (url.includes('linkedin.com')) {
-    return (
-      lower.includes('employees') ||
-      lower.includes('followers') ||
-      (lower.includes('company') && lower.includes('overview'))
-    );
-  }
-  if (url.includes('booking.com')) {
-    return /[€$£][\d,]+/.test(body) && lower.includes('hotel');
-  }
-  if (url.includes('g2.com')) {
-    return lower.includes('out of 5') || (lower.includes('star') && lower.includes('review'));
-  }
-  return body.length > 10_000 && !detectBlock(body, 200);
-}
-
-export async function runBaseline(url: string, targetIndex = 0): Promise<BaselineResult> {
+export async function runBaseline(target: TargetSite, targetIndex = 0): Promise<BaselineResult> {
+  const url = target.url;
   const startedAt = new Date().toISOString();
   const t0 = performance.now();
 
@@ -73,7 +48,7 @@ export async function runBaseline(url: string, targetIndex = 0): Promise<Baselin
     const body = await res.text();
     const latencyMs = Math.round(performance.now() - t0);
     const isBlocked = detectBlock(body, res.status);
-    const dataExtracted = !isBlocked && extractDataSignal(url, body);
+    const dataExtracted = !isBlocked && target.hasData(body);
 
     const result: BaselineResult = {
       url,

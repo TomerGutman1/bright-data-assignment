@@ -2,7 +2,7 @@ import { EventEmitter } from 'events';
 
 export type RunEvent =
   | { type: 'run:start'; targets: string[] }
-  | { type: 'target:start'; index: number; name: string; url: string }
+  | { type: 'target:start'; index: number; name: string; url: string; category: string }
   | { type: 'baseline:done'; index: number; blocked: boolean; dataExtracted: boolean; latencyMs: number; status: number }
   | { type: 'firecrawl:done'; index: number; blocked: boolean; dataExtracted: boolean; latencyMs: number; statusCode: number; configured: boolean }
   | { type: 'agent:text'; index: number; text: string }

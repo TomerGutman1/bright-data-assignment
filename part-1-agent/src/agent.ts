@@ -7,6 +7,8 @@ import { detectIncompleteRender, parseToolError } from './tools.js';
 import type { BrightDataResult, ToolCallResult } from './tools.js';
 import { emit } from './events.js';
 import type { BudgetTracker } from './budget.js';
+import { classifyApiError } from './errors.js';
+import type { RunState } from './errors.js';
 
 // Prompt caching: cache_control on tools and system prompt saves ~60% tokens on iterations 2+
 const anthropic = new Anthropic({
@@ -240,9 +242,9 @@ export async function runBrightDataAgent(
   task: string,
   mcpTools: Tool[],
   client: Client,
-  opts: { targetIndex: number; budget: BudgetTracker }
+  opts: { targetIndex: number; budget: BudgetTracker; hasData: (text: string) => boolean; runState: RunState }
 ): Promise<BrightDataResult> {
-  const { targetIndex, budget } = opts;
+  const { targetIndex, budget, hasData, runState } = opts;
   const startedAt = new Date().toISOString();
   const t0 = performance.now();
   const toolsUsed: string[] = [];
@@ -308,40 +310,39 @@ After completing the task (or determining you cannot), return a JSON object ONLY
       response = await stream.finalMessage();
     } catch (err) {
       if (hadText) process.stdout.write('\n');
-      const errStatus = err != null && typeof err === 'object' && 'status' in err
-        ? (err as { status: number }).status : 0;
-      const isRateLimit = errStatus === 429;
-      const isHardLimit = errStatus === 400 &&
-        String(err).includes('specified API usage limits');
-      if (isHardLimit) {
-        console.log(`  [quota] Monthly spending limit reached on this API key. Create a new key at console.anthropic.com/settings/keys`);
+      const classified = classifyApiError(err);
+
+      // Fatal Claude errors (quota/auth) — flag run state so demo.ts stops trying
+      // the agent on remaining targets and falls back to direct mode + computed insight.
+      if (classified.fatal) {
+        runState.claudeExhausted = true;
+        runState.claudeReason = classified.message;
+        console.log(`  [claude] ${classified.message} — switching to fallback mode for remaining work.`);
         return {
           url: targetUrl, method: 'bright_data', success: false, contentLength: 0,
           dataExtracted: [], toolsUsed, latencyMs: Math.round(performance.now() - t0),
-          startedAt, renderRetried: renderRetries > 0, error: 'Monthly API key quota exhausted — new key required.',
+          startedAt, renderRetried: renderRetries > 0,
+          error: `Claude API: ${classified.message}`,
         };
       }
-      if (isRateLimit) {
-        const retryAfter =
-          'headers' in (err as object)
-            ? Number((err as unknown as { headers: Headers }).headers.get('retry-after') ?? 0)
-            : 0;
-        const waitMin = Math.ceil(retryAfter / 60);
-        console.log(`  [rate-limit] Token bucket exhausted — resets in ~${waitMin} min. Skipping target.`);
+      // Transient rate limit — skip this target, but don't give up on the run
+      if (classified.type === 'rate_limit') {
+        console.log(`  [rate-limit] ${classified.message} Skipping target.`);
         return {
-          url: targetUrl,
-          method: 'bright_data',
-          success: false,
-          contentLength: 0,
-          dataExtracted: [],
-          toolsUsed,
-          latencyMs: Math.round(performance.now() - t0),
-          startedAt,
-          renderRetried: renderRetries > 0,
-          error: `Rate limit — token bucket resets in ~${waitMin} min. Re-run after waiting.`,
+          url: targetUrl, method: 'bright_data', success: false, contentLength: 0,
+          dataExtracted: [], toolsUsed, latencyMs: Math.round(performance.now() - t0),
+          startedAt, renderRetried: renderRetries > 0,
+          error: `Rate limit — ${classified.message}`,
         };
       }
-      throw err;
+      // Unknown/network — surface but don't crash the whole run
+      console.log(`  [error] Claude call failed: ${classified.message}`);
+      return {
+        url: targetUrl, method: 'bright_data', success: false, contentLength: 0,
+        dataExtracted: [], toolsUsed, latencyMs: Math.round(performance.now() - t0),
+        startedAt, renderRetried: renderRetries > 0,
+        error: `Claude API error: ${classified.message}`,
+      };
     }
     if (hadText) process.stdout.write('\n');
 
@@ -396,7 +397,7 @@ After completing the task (or determining you cannot), return a JSON object ONLY
 
         if (
           toolName === 'scraping_browser_snapshot' &&
-          detectIncompleteRender(text, targetUrl) &&
+          detectIncompleteRender(text, hasData) &&
           renderRetries < MAX_RENDER_RETRIES
         ) {
           renderRetries++;

@@ -167,6 +167,25 @@ function updateScores() {
   }
 }
 
+// ─── Degraded-mode banner (Claude API exhausted) ──────────────────────────────
+let degradedShown = false;
+function showDegradedBanner() {
+  if (degradedShown) return;
+  degradedShown = true;
+  let banner = document.getElementById('degraded-banner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'degraded-banner';
+    banner.className = 'abort-banner';
+    banner.style.display = 'block';
+    banner.style.borderColor = 'var(--firecrawl)';
+    banner.style.color = 'var(--firecrawl)';
+    banner.style.background = 'var(--firecrawl-dim)';
+    banner.textContent = '⚠ Claude API exhausted — falling back to direct Bright Data tool calls (no agent). The comparison continues; the insight is computed, not LLM-generated.';
+    document.querySelector('main').prepend(banner);
+  }
+}
+
 // ─── Animated counter ─────────────────────────────────────────────────────────
 function animateCount(el, from, to, suffix, duration = 800) {
   const start = performance.now();
@@ -181,7 +200,7 @@ function animateCount(el, from, to, suffix, duration = 800) {
 }
 
 // ─── Target card ──────────────────────────────────────────────────────────────
-function initTarget(index, name, url) {
+function initTarget(index, name, url, category) {
   const host = (() => { try { return new URL(url).hostname; } catch { return url; } })();
   const card = document.createElement('div');
   card.className = 'target-card';
@@ -191,6 +210,7 @@ function initTarget(index, name, url) {
     <div class="target-header">
       <span class="target-idx">${String(index + 1).padStart(2, '0')}</span>
       <span class="target-name">${name}</span>
+      ${category ? `<span class="cat-chip" data-tip-title="Category" data-tip="Vertical this target represents. Spanning categories (e-commerce, travel, social, financial, real estate, jobs) shows Bright Data's coverage isn't cherry-picked to one kind of site.">${category}</span>` : ''}
       <span class="target-url-chip"
             data-tip-title="Target URL"
             data-tip="All three methods hit this exact URL in the same run. Timestamps in the terminal confirm simultaneity — this is not sequential testing with stale caches."
@@ -427,7 +447,7 @@ function handleEvent(e) {
     case 'target:start': {
       const emptyState = document.getElementById('empty-state');
       if (emptyState) emptyState.remove();
-      initTarget(e.index, e.name, e.url);
+      initTarget(e.index, e.name, e.url, e.category);
       setPill(e.index, 'running');
       break;
     }
@@ -529,6 +549,8 @@ function handleEvent(e) {
     }
 
     case 'agent:text': {
+      // Detect fallback/direct mode and surface a prominent banner
+      if (e.text.includes('Claude API unavailable')) showDegradedBanner();
       const t = targets[e.index];
       if (!t) break;
       t.reasoning += e.text;

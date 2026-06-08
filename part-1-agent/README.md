@@ -76,10 +76,26 @@ A **live dashboard** opens automatically at `http://localhost:3456` — shows re
 |----------|----------|-----------------|
 | `ANTHROPIC_API_KEY` | Yes | Provided in submission email (budget-capped for review) |
 | `BRIGHTDATA_API_TOKEN` | Yes | brightdata.com → Account → API Token (free tier works) |
+| `FIRECRAWL_API_KEY` | No | firecrawl.dev free tier (500 pages/mo) — enables the 3-way comparison |
+| `TARGET_SET` | No | `core` = 3 targets (default, fast). `full` = 9 targets across verticals |
 | `MAX_USD` | No | Hard budget cap — run aborts gracefully if exceeded (default: `1.00`) |
 | `PORT` | No | Dashboard port (default: `3456`) |
 | `BRIGHTDATA_GROUPS` | No | Defaults to `browser` |
 | `BRIGHTDATA_POLLING_TIMEOUT` | No | Defaults to `120` (seconds) |
+
+## Resilience — graceful degradation
+
+This demo is built to **always deliver value, even when an API runs out of tokens**:
+
+| Failure | Behavior |
+|---------|----------|
+| Claude API exhausted (quota/auth) | Falls back to **direct** `scrape_as_markdown` calls (no agent) — Bright Data is still demonstrated; the final insight is **computed** from results, not LLM-generated |
+| Claude rate-limited | Skips the affected target, continues the run |
+| Firecrawl key missing/exhausted | Firecrawl column shows "not configured" / error; the 2-way comparison is unaffected |
+| Budget cap (`MAX_USD`) hit | Stops new Bright Data calls, still runs raw HTTP + Firecrawl, shows partial results |
+| Any API error | Classified (`src/errors.ts`) into rate-limit / quota / auth / network and handled — the process never crashes |
+
+The raw-HTTP baseline needs no API key, so a comparison is **always** produced.
 
 ## MCP Tools Used
 

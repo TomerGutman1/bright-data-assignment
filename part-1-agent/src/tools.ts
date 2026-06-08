@@ -54,6 +54,7 @@ export type FirecrawlResult = z.infer<typeof FirecrawlResultSchema>;
 // ─────────────────────────────────────────────────
 export const ComparisonRowSchema = z.object({
   target: z.string(),
+  category: z.string(),
   url: z.string(),
   baseline: BaselineResultSchema,
   firecrawl: FirecrawlResultSchema,
@@ -98,50 +99,27 @@ export function parseToolError(result: unknown): NormalizedError {
 
 // ─────────────────────────────────────────────────
 // Incomplete JS render detection
-// Checks ARIA snapshot structural minimum per target site.
-// Returns true when content appears to be pre-render skeleton.
+// A snapshot is incomplete if it's a skeleton (< 200 chars) OR the target's
+// own data-signal matcher finds nothing in it. Per-domain logic now lives in
+// each TargetSite.hasData — no hardcoded switch here.
 // ─────────────────────────────────────────────────
-export function detectIncompleteRender(ariaSnapshot: string, targetUrl: string): boolean {
-  if (ariaSnapshot.length < 200) return true;
-
-  const lower = ariaSnapshot.toLowerCase();
-
-  if (targetUrl.includes('amazon.com')) {
-    // Amazon product page — real render has price, title, and Add to Cart
-    const hasContent = lower.includes('add to cart') || lower.includes('asin') || lower.includes('price');
-    return !hasContent;
-  }
-
-  if (targetUrl.includes('linkedin.com')) {
-    const hasInteractive = ['button', 'link', 'heading'].some(el => lower.includes(el));
-    return !hasInteractive;
-  }
-
-  if (targetUrl.includes('booking.com')) {
-    const hasPrice = lower.includes('€') || lower.includes('usd') || lower.includes('$');
-    const hasNav = lower.includes('search') || lower.includes('filter') || lower.includes('hotel');
-    return !(hasPrice || hasNav);
-  }
-
-  if (targetUrl.includes('g2.com')) {
-    const hasContent =
-      lower.includes('star') ||
-      lower.includes('rating') ||
-      lower.includes('review') ||
-      lower.includes('out of');
-    return !hasContent;
-  }
-
-  return ariaSnapshot.length < 500;
+export function detectIncompleteRender(snapshot: string, hasData: (text: string) => boolean): boolean {
+  if (snapshot.length < 200) return true;
+  return !hasData(snapshot);
 }
 
 // ─────────────────────────────────────────────────
-// Target site definition
+// Target site definition — self-describing.
+// Adding a new domain is a single object: name, url, category, task, and a
+// hasData() matcher that recognizes real extracted content for that site.
 // ─────────────────────────────────────────────────
 export interface TargetSite {
   name: string;
   url: string;
-  dataSignals: string[];
+  category: string;
   expectedBlock: string;
   task: string;
+  // Returns true when `text` (HTML body, markdown, or ARIA snapshot) contains
+  // real, domain-specific data — not a block page or empty skeleton.
+  hasData: (text: string) => boolean;
 }

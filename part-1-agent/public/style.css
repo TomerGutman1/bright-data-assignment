@@ -525,6 +525,20 @@ main {
   cursor: default;
 }
 
+.cat-chip {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: var(--accent-dim);
+  border: 1px solid rgba(77,158,255,0.22);
+  padding: 2px 7px;
+  border-radius: 4px;
+  white-space: nowrap;
+  cursor: default;
+}
+
 /* Pill */
 .pill {
   font-family: var(--font-mono);
