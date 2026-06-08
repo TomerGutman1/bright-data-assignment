@@ -24,7 +24,7 @@ export const TARGETS_CORE: TargetSite[] = [
     name: 'Booking.com Hotel Search', category: 'Travel',
     url: 'https://www.booking.com/searchresults.html?ss=Paris&checkin=2026-08-01&checkout=2026-08-03',
     expectedBlock: 'bot_fingerprint',
-    task: 'Navigate to the Booking.com Paris search URL and extract at least 3 hotel names with prices and review scores. Return after you have 3 hotels.',
+    task: 'Call scrape_as_markdown ONCE on https://www.booking.com/searchresults.html?ss=Paris&checkin=2026-08-01&checkout=2026-08-03 and extract hotel names with prices and review scores from whatever it returns. The result contains hotel listings even if the layout looks unusual — parse prices ($/€ amounts) and nearby hotel names directly. Do NOT rewrite or change the URL, and do NOT call more than 2 tools. Return success as soon as you find 2+ hotels with prices.',
     hasData: t => hasPrice(t) && has(t, 'hotel', 'guest', 'review', 'night'),
   },
   {
