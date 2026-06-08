@@ -3,64 +3,129 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bright Data Stress Test</title>
+  <title>Bright Data Stress Test — Live Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <!-- Global tooltip (positioned by JS) -->
+  <div id="tooltip" class="tooltip" role="tooltip" aria-hidden="true">
+    <div class="tooltip-title" id="tooltip-title"></div>
+    <div class="tooltip-body" id="tooltip-body"></div>
+    <div class="tooltip-arrow"></div>
+  </div>
+
   <div id="app">
-    <header>
-      <div class="header-top">
-        <div class="logo-area">
-          <span class="logo-dot"></span>
-          <h1>Bright Data Stress Test</h1>
+    <!-- ── Header ── -->
+    <header id="site-header">
+      <div class="header-inner">
+
+        <div class="brand-block">
+          <div class="brand-dot-wrap">
+            <div class="brand-dot" id="brand-dot"></div>
+            <div class="brand-ring"></div>
+          </div>
+          <div>
+            <h1 class="brand-title">Bright Data Stress Test</h1>
+            <p class="brand-sub">raw HTTP vs MCP · live benchmark</p>
+          </div>
         </div>
-        <div class="status-area">
-          <span id="budget-warn-label"></span>
-          <span class="run-status" id="run-status">Connecting…</span>
+
+        <div class="header-meta">
+          <div class="hmeta-item"
+               data-tip-title="Run Status"
+               data-tip="Current state of the benchmark run. Connects to the agent process via Server-Sent Events — updates in real time without polling.">
+            <span class="hmeta-label">Status</span>
+            <span class="hmeta-val" id="run-status">Connecting…</span>
+          </div>
+          <div class="hmeta-item"
+               data-tip-title="Elapsed Time"
+               data-tip="Wall-clock time since the run started, including MCP server warmup and browser zone cold-start (~10–15s on first call).">
+            <span class="hmeta-label">Elapsed</span>
+            <span class="hmeta-val mono" id="elapsed">—</span>
+          </div>
+          <div class="hmeta-item" id="warn-badge" style="display:none"
+               data-tip-title="Budget Warning"
+               data-tip="API spend has crossed a warning threshold. The run continues but will abort gracefully if the hard cap is reached.">
+            <span class="warn-chip" id="warn-chip"></span>
+          </div>
         </div>
-      </div>
-      <div class="budget-bar-wrap">
-        <div class="budget-labels">
-          <span class="budget-title">API Budget</span>
-          <span class="budget-amount"><span id="cost-used">$0.000</span> / <span id="cost-max">$1.00</span></span>
+
+        <!-- SVG arc gauge -->
+        <div class="gauge-wrap"
+             data-tip-title="API Budget"
+             data-tip="Hard spending cap enforced before each Claude API call. The gauge shows cumulative cost across all targets including the final Haiku synthesis. Controlled by MAX_USD in .env (default $1.00).">
+          <svg class="gauge-svg" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle class="gauge-track" cx="60" cy="60" r="46" stroke-width="8"/>
+            <path class="gauge-arc" id="gauge-arc" stroke-width="8" stroke-linecap="round"/>
+            <path class="gauge-arc-glow" id="gauge-arc-glow" stroke-width="12" stroke-linecap="round"/>
+          </svg>
+          <div class="gauge-center">
+            <span class="gauge-used" id="cost-used">$0.00</span>
+            <span class="gauge-max">/ <span id="cost-max">$1.00</span></span>
+            <span class="gauge-pct" id="budget-pct">0%</span>
+          </div>
         </div>
-        <div class="budget-track">
-          <div class="budget-fill" id="budget-fill" style="width:0%"></div>
-        </div>
-        <span class="budget-pct" id="budget-pct">0%</span>
+
       </div>
     </header>
 
     <main>
-      <div class="score-bar" id="score-bar" style="display:none">
-        <div class="score-item">
-          <span class="score-label">Raw HTTP</span>
-          <span class="score-value" id="score-raw">–</span>
-        </div>
-        <div class="score-divider">vs</div>
-        <div class="score-item bright">
-          <span class="score-label">Bright Data MCP</span>
-          <span class="score-value" id="score-bd">–</span>
-        </div>
-      </div>
 
+      <!-- ── Scoreboard ── -->
+      <section class="scoreboard" id="score-bar" style="display:none" aria-label="Score comparison">
+        <div class="score-side raw"
+             data-tip-title="Raw HTTP Score"
+             data-tip="Number of targets where a plain fetch() call extracted real data without Bright Data. Uses realistic browser headers but no proxy rotation or CAPTCHA solving.">
+          <div class="score-method">Raw HTTP <span class="score-tech">fetch()</span></div>
+          <div class="score-num" id="score-raw">0/3</div>
+          <div class="score-hint">unassisted</div>
+        </div>
+        <div class="score-vs">
+          <span>VS</span>
+        </div>
+        <div class="score-side bd"
+             data-tip-title="Bright Data MCP Score"
+             data-tip="Number of targets successfully scraped using Bright Data's MCP tools — residential IP rotation (400M+ IPs), real Chromium browser, automatic CAPTCHA solving, and anti-bot fingerprint evasion.">
+          <div class="score-method">Bright Data <span class="score-tech">MCP</span></div>
+          <div class="score-num" id="score-bd">0/3</div>
+          <div class="score-hint">residential IPs + browser</div>
+        </div>
+      </section>
+
+      <!-- ── Target cards ── -->
       <div id="targets"></div>
 
-      <div class="synthesis-card" id="synthesis-card" style="display:none">
-        <div class="card-header">
-          <span class="card-tag synthesis-tag">GTM Synthesis · claude-haiku-4-5</span>
+      <!-- ── GTM Synthesis ── -->
+      <section class="synthesis-card" id="synthesis-card" style="display:none">
+        <div class="section-eyebrow">
+          <span class="eyebrow-dot synthesis-dot"></span>
+          GTM Synthesis
+          <span class="eyebrow-model"
+                data-tip-title="Model: claude-haiku-4-5"
+                data-tip="The synthesis uses Haiku instead of Sonnet — a deliberate cost-routing decision. A 3-sentence business insight doesn't need Sonnet's capability. Haiku is 3× cheaper and has lower latency, saving budget for the extraction work that actually requires reasoning.">
+            claude-haiku-4-5
+          </span>
         </div>
-        <div class="synthesis-text" id="synthesis-text"></div>
-      </div>
+        <div class="synthesis-body" id="synthesis-text">
+          <span class="synthesis-cursor"></span>
+        </div>
+      </section>
 
-      <div class="totals-card" id="totals-card" style="display:none">
-        <div class="card-header">
-          <span class="card-tag">Run Summary</span>
+      <!-- ── Run Summary ── -->
+      <section class="totals-card" id="totals-card" style="display:none">
+        <div class="section-eyebrow">
+          <span class="eyebrow-dot"></span>
+          Run Summary
         </div>
         <div class="totals-grid" id="totals-grid"></div>
-      </div>
+      </section>
+
     </main>
   </div>
+
   <script src="/dashboard.js"></script>
 </body>
 </html>

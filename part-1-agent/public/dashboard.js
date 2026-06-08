@@ -1,122 +1,339 @@
-// ─── State ────────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════
+//  Bright Data Stress Test — Dashboard
+// ═══════════════════════════════════════════════════════════════════════
+
+// ─── State ───────────────────────────────────────────────────────────────────
 const targets = [];
 let maxUsd = 1.0;
 let totalTargets = 3;
-let scoresInitialized = false; // guard: don't reset scores on reconnect mid-run
+let scoresInitialized = false;
+let runStartMs = null;
+let elapsedTimer = null;
+
+// ─── Tool metadata ────────────────────────────────────────────────────────────
+const TOOL_META = {
+  scraping_browser_navigate: { short: 'navigate',  cls: 'navigate', tip: 'Opens a real Chromium browser at the target URL through Bright Data\'s residential IP pool. Solves CAPTCHAs and bypasses fingerprinting before returning.' },
+  scraping_browser_snapshot: { short: 'snapshot',  cls: 'snapshot', tip: 'Captures the ARIA accessibility tree — a structured representation of the rendered page. More stable than HTML for extraction since it reflects the final DOM state.' },
+  scraping_browser_wait:     { short: 'wait',      cls: 'wait',     tip: 'Pauses execution to let JavaScript finish rendering — especially important after navigate on Cloudflare-protected pages where the JS challenge needs 2–5s to complete.' },
+  scrape_as_markdown:        { short: 'scrape_md', cls: 'scrape',   tip: 'Direct markdown extraction without a browser session — faster and cheaper than navigate+snapshot. Falls back to browser if Cloudflare or bot detection is encountered.' },
+};
+
+function toolMeta(name) {
+  return TOOL_META[name] || { short: name.replace('scraping_browser_', ''), cls: 'scrape', tip: 'Bright Data MCP tool call.' };
+}
+
+// ─── Tooltip system ────────────────────────────────────────────────────────────
+const tooltipEl    = document.getElementById('tooltip');
+const tooltipTitle = document.getElementById('tooltip-title');
+const tooltipBody  = document.getElementById('tooltip-body');
+let tooltipTimer = null;
+let tooltipTarget = null;
+
+function showTooltip(el, title, body) {
+  tooltipTimer = setTimeout(() => {
+    tooltipTitle.textContent = title || '';
+    tooltipTitle.style.display = title ? 'block' : 'none';
+    tooltipBody.textContent = body;
+
+    const rect = el.getBoundingClientRect();
+    const tw = 280;
+    const th = tooltipEl.offsetHeight || 80;
+    const spaceAbove = rect.top;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const above = spaceAbove > (th + 16) || spaceAbove > spaceBelow;
+
+    tooltipEl.className = 'tooltip ' + (above ? 'arrow-down' : 'arrow-up');
+
+    let left = rect.left + rect.width / 2 - tw / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - tw - 8));
+
+    const top = above
+      ? rect.top - th - 12
+      : rect.bottom + 12;
+
+    tooltipEl.style.left = left + 'px';
+    tooltipEl.style.top  = top  + 'px';
+    tooltipEl.style.width = tw + 'px';
+    tooltipEl.setAttribute('aria-hidden', 'false');
+    tooltipEl.classList.add('visible');
+  }, 200);
+}
+
+function hideTooltip() {
+  clearTimeout(tooltipTimer);
+  tooltipEl.classList.remove('visible');
+  tooltipEl.setAttribute('aria-hidden', 'true');
+}
+
+// Delegate tooltip to any [data-tip] element
+document.addEventListener('mouseover', e => {
+  const el = e.target.closest('[data-tip]');
+  if (!el || el === tooltipTarget) return;
+  tooltipTarget = el;
+  showTooltip(el, el.dataset.tipTitle || null, el.dataset.tip);
+});
+
+document.addEventListener('mouseout', e => {
+  const el = e.target.closest('[data-tip]');
+  if (!el) return;
+  tooltipTarget = null;
+  hideTooltip();
+});
 
 // ─── Formatters ───────────────────────────────────────────────────────────────
-function fmt(n) { return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n); }
-function fmtCost(n) { return '$' + n.toFixed(3); }
-function fmtMs(ms) { return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + 'ms'; }
-function nowTime() { return new Date().toLocaleTimeString('en', { hour12: false }); }
+function fmt(n)    { return n >= 1000 ? (n/1000).toFixed(1)+'k' : String(n); }
+function fmtCost(n){ return '$'+n.toFixed(3); }
+function fmtMs(ms) { return ms >= 1000 ? (ms/1000).toFixed(1)+'s' : ms+'ms'; }
+function nowTime() { return new Date().toLocaleTimeString('en', { hour12: false, hour:'2-digit', minute:'2-digit', second:'2-digit' }); }
 
-// ─── Budget bar ───────────────────────────────────────────────────────────────
+function fmtElapsed(ms) {
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+}
+
+// ─── Budget arc gauge ─────────────────────────────────────────────────────────
+// 270° arc from 135° to 405°. Circle r=46, circumference ≈ 289.
+const CIRC = 2 * Math.PI * 46;
+const ARC_FRAC = 0.75; // 270° / 360°
+
 function updateBudget(used, max) {
-  const pct = Math.min(100, (used / max) * 100);
-  document.getElementById('cost-used').textContent = fmtCost(used);
-  document.getElementById('cost-max').textContent = fmtCost(max);
-  document.getElementById('budget-pct').textContent = pct.toFixed(0) + '%';
-  const fill = document.getElementById('budget-fill');
-  fill.style.width = pct + '%';
-  fill.className = 'budget-fill' + (pct >= 80 ? ' danger' : pct >= 50 ? ' warn' : '');
-}
+  const pct = Math.min(1, used / max);
+  const drawn = CIRC * ARC_FRAC * pct;
+  const offset = CIRC - drawn;
+  const baseOffset = CIRC * (1 - ARC_FRAC); // gap at bottom
 
-function flashBudgetWarn(pct) {
-  const label = document.getElementById('budget-warn-label');
-  if (label) {
-    label.textContent = `⚠ ${Math.round(pct * 100)}% used`;
-    label.style.color = pct >= 0.8 ? 'var(--error)' : 'var(--warn)';
-    label.style.display = 'inline';
+  const arc     = document.getElementById('gauge-arc');
+  const arcGlow = document.getElementById('gauge-arc-glow');
+  if (arc) {
+    arc.style.strokeDashoffset     = (CIRC - drawn + baseOffset * (1 - pct)).toFixed(1);
+    arcGlow.style.strokeDashoffset = (CIRC - drawn + baseOffset * (1 - pct)).toFixed(1);
+    const cls = pct >= 0.8 ? 'danger' : pct >= 0.5 ? 'warn' : '';
+    arc.className     = 'gauge-arc '     + cls;
+    arcGlow.className = 'gauge-arc-glow '+ cls;
   }
+
+  const costUsed = document.getElementById('cost-used');
+  const budgetPct = document.getElementById('budget-pct');
+  if (costUsed) costUsed.textContent = fmtCost(used);
+  if (budgetPct) budgetPct.textContent = Math.round(pct * 100) + '%';
+
+  maxUsd = max;
+  document.getElementById('cost-max').textContent = fmtCost(max);
 }
 
-// ─── Score bar ────────────────────────────────────────────────────────────────
+// ─── Elapsed timer ─────────────────────────────────────────────────────────────
+function startElapsed() {
+  runStartMs = Date.now();
+  elapsedTimer = setInterval(() => {
+    const el = document.getElementById('elapsed');
+    if (el) el.textContent = fmtElapsed(Date.now() - runStartMs);
+  }, 1000);
+}
+
+function stopElapsed() {
+  clearInterval(elapsedTimer);
+}
+
+// ─── Score board ──────────────────────────────────────────────────────────────
 function updateScores() {
   const rawWins = targets.filter(t => t && t.rawSuccess).length;
   const bdWins  = targets.filter(t => t && t.bdSuccess).length;
-  document.getElementById('score-raw').textContent = `${rawWins}/${totalTargets}`;
-  document.getElementById('score-bd').textContent  = `${bdWins}/${totalTargets}`;
+
+  const rawEl = document.getElementById('score-raw');
+  const bdEl  = document.getElementById('score-bd');
+  const bdSide = document.querySelector('.score-side.bd');
+
+  if (rawEl) {
+    rawEl.textContent = `${rawWins}/${totalTargets}`;
+    rawEl.className = 'score-num' + (rawWins > 0 ? ' has-wins' : '');
+  }
+  if (bdEl) {
+    bdEl.textContent = `${bdWins}/${totalTargets}`;
+    bdEl.className = 'score-num' + (bdWins > 0 ? ' has-wins' : '');
+  }
+  if (bdSide) {
+    bdSide.classList.toggle('winning', bdWins > rawWins);
+    if (bdWins === totalTargets && totalTargets > 0) {
+      bdSide.classList.add('all-won');
+    }
+  }
+}
+
+// ─── Animated counter ─────────────────────────────────────────────────────────
+function animateCount(el, from, to, suffix, duration = 800) {
+  const start = performance.now();
+  function tick(now) {
+    const t = Math.min(1, (now - start) / duration);
+    const ease = 1 - Math.pow(1 - t, 3);
+    const val = from + (to - from) * ease;
+    el.textContent = (val >= 1000 ? (val/1000).toFixed(1)+'k' : Math.round(val).toString()) + suffix;
+    if (t < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
 }
 
 // ─── Target card ──────────────────────────────────────────────────────────────
 function initTarget(index, name, url) {
-  const container = document.getElementById('targets');
+  const host = (() => { try { return new URL(url).hostname; } catch { return url; } })();
   const card = document.createElement('div');
   card.className = 'target-card';
   card.id = `target-${index}`;
+
   card.innerHTML = `
-    <div class="card-header">
-      <span class="target-num">${index + 1}.</span>
-      <span class="target-title">${name}</span>
-      <span class="target-url" title="${url}">${url}</span>
+    <div class="target-header">
+      <span class="target-idx">${String(index + 1).padStart(2, '0')}</span>
+      <span class="target-name">${name}</span>
+      <span class="target-url-chip"
+            data-tip-title="Target URL"
+            data-tip="The exact URL being tested. Both methods (raw fetch and Bright Data MCP) hit this same URL in the same run — timestamps in the terminal confirm simultaneity."
+            title="${url}">${host}</span>
       <span class="pill pending" id="pill-${index}">pending</span>
     </div>
-    <div class="card-body">
-      <div class="col" style="flex:1.2">
-        <div class="col-title">Raw HTTP</div>
-        <div class="baseline-result" id="baseline-${index}">
-          <span style="color:var(--text-dim);font-size:11px">waiting…</span>
-        </div>
-      </div>
-      <div class="col" style="flex:2">
-        <div class="col-title">Bright Data MCP</div>
-        <div class="timeline" id="timeline-${index}"></div>
-        <div class="bd-outcome" id="outcome-${index}" style="display:none"></div>
-        <div class="reasoning-wrap">
-          <button class="reasoning-toggle" onclick="toggleReasoning(${index})">
-            <span id="toggle-icon-${index}">▶</span> Agent reasoning
-          </button>
-          <div class="reasoning-text" id="reasoning-${index}"></div>
-        </div>
-        <div class="token-stats" id="tokens-${index}">
-          <span style="color:var(--text-dim);font-size:11px">–</span>
-        </div>
-      </div>
-    </div>`;
-  container.appendChild(card);
-  targets[index] = { name, url, toolCalls: {}, reasoning: '', inputTokens: 0, outputTokens: 0, cacheRead: 0, costUsd: 0, rawSuccess: false, bdSuccess: false };
-}
 
-function toggleReasoning(index) {
-  const el = document.getElementById(`reasoning-${index}`);
-  const icon = document.getElementById(`toggle-icon-${index}`);
-  icon.textContent = el.classList.toggle('open') ? '▼' : '▶';
+    <div class="target-body">
+      <!-- Left: Raw HTTP -->
+      <div class="col-side raw-side">
+        <div class="col-label">
+          Raw HTTP
+          <span class="col-label-badge"
+                data-tip-title="Raw fetch()"
+                data-tip="A plain HTTPS request using realistic browser headers (User-Agent, Accept, Sec-Fetch-*). No proxies, no CAPTCHA solving, no browser fingerprinting workarounds. This is what any developer's first attempt looks like.">
+            fetch()
+          </span>
+        </div>
+        <div id="baseline-${index}" class="baseline-stats">
+          <span style="color:var(--text-dim);font-family:var(--font-mono);font-size:11px">waiting…</span>
+        </div>
+      </div>
+
+      <!-- Right: Bright Data -->
+      <div class="col-side bd-side">
+        <div class="col-label">
+          Bright Data MCP
+          <span class="col-label-badge"
+                data-tip-title="MCP Tool Calls"
+                data-tip="Model Context Protocol — Claude calls Bright Data's scraping tools as structured function calls. Each tool routes through 400M+ residential IPs with real Chromium and automatic CAPTCHA solving.">
+            claude-sonnet-4-6
+          </span>
+        </div>
+        <div class="timeline" id="timeline-${index}"></div>
+        <div class="bd-outcome" id="outcome-${index}"></div>
+        <div class="token-stats" id="tokens-${index}" style="display:none"></div>
+      </div>
+    </div>
+
+    <div class="target-footer">
+      <div class="latency-compare" id="latency-compare-${index}" style="display:none">
+        <div class="lc-row">
+          <span class="lc-label"
+                data-tip-title="Raw HTTP Latency"
+                data-tip="Time from fetch() call to response body complete. Raw HTTP is fast when it works — but it usually doesn't on bot-protected sites.">
+            Raw HTTP
+          </span>
+          <div class="lc-track"><div class="lc-fill raw-fill" id="lc-raw-${index}" style="width:0%"></div></div>
+          <span class="lc-val" id="lc-raw-val-${index}">—</span>
+        </div>
+        <div class="lc-row">
+          <span class="lc-label"
+                data-tip-title="Bright Data Latency"
+                data-tip="Time from first MCP tool call to final JSON result. Includes browser cold-start, CAPTCHA solving, and data extraction. Higher latency than raw HTTP, but actually gets the data.">
+            Bright Data
+          </span>
+          <div class="lc-track"><div class="lc-fill bd-fill" id="lc-bd-${index}" style="width:0%"></div></div>
+          <span class="lc-val" id="lc-bd-val-${index}">—</span>
+        </div>
+      </div>
+
+      <details class="reasoning-details">
+        <summary>Agent reasoning <span class="reasoning-count" id="reasoning-count-${index}"></span></summary>
+        <div class="reasoning-body" id="reasoning-${index}"></div>
+      </details>
+    </div>`;
+
+  document.getElementById('targets').appendChild(card);
+  targets[index] = {
+    name, url,
+    toolCalls: {},
+    reasoning: '',
+    inputTokens: 0, outputTokens: 0, cacheRead: 0, costUsd: 0,
+    rawSuccess: false, bdSuccess: false,
+    rawLatencyMs: null, bdLatencyMs: null,
+  };
 }
 
 function setPill(index, status) {
   const pill = document.getElementById(`pill-${index}`);
   if (!pill) return;
   pill.className = 'pill ' + status;
-  pill.textContent = { pending: 'pending', running: 'running', success: 'success', fail: 'failed', aborted: 'aborted' }[status] ?? status;
+  pill.textContent = { pending:'pending', running:'running', success:'success', fail:'failed', aborted:'aborted' }[status] ?? status;
   const card = document.getElementById(`target-${index}`);
-  if (card) card.className = 'target-card' +
-    (status === 'running'  ? ' running'      : '') +
-    (status === 'success'  ? ' done-success' : '') +
-    (status === 'fail' || status === 'aborted' ? ' done-fail' : '');
+  if (card) card.className = 'target-card'
+    + (status === 'running'  ? ' running'      : '')
+    + (status === 'success'  ? ' done-success' : '')
+    + ((status === 'fail' || status === 'aborted') ? ' done-fail' : '');
+}
+
+// ─── Latency comparison bars ──────────────────────────────────────────────────
+function updateLatencyBars(index) {
+  const t = targets[index];
+  if (!t || t.rawLatencyMs === null || t.bdLatencyMs === null) return;
+  const wrap = document.getElementById(`latency-compare-${index}`);
+  if (!wrap) return;
+  wrap.style.display = 'block';
+
+  const rawMs = t.rawLatencyMs;
+  const bdMs  = t.bdLatencyMs;
+  const maxMs = Math.max(rawMs, bdMs, 1);
+
+  // Use sqrt scale so the short bar is still visible
+  const rawPct = (Math.sqrt(rawMs) / Math.sqrt(maxMs)) * 100;
+  const bdPct  = 100;
+
+  const rawFill  = document.getElementById(`lc-raw-${index}`);
+  const bdFill   = document.getElementById(`lc-bd-${index}`);
+  const rawVal   = document.getElementById(`lc-raw-val-${index}`);
+  const bdVal    = document.getElementById(`lc-bd-val-${index}`);
+
+  if (rawFill) rawFill.style.width = rawPct.toFixed(1) + '%';
+  if (bdFill)  { bdFill.style.width = bdPct + '%'; if (t.bdSuccess) bdFill.classList.add('won'); }
+  if (rawVal)  rawVal.textContent = fmtMs(rawMs);
+  if (bdVal)   bdVal.textContent = fmtMs(bdMs);
 }
 
 // ─── Timeline ─────────────────────────────────────────────────────────────────
-function addTimelineEntry(index, label, entryId) {
+function addTimelineEntry(index, toolName, displayUrl, entryId) {
   const tl = document.getElementById(`timeline-${index}`);
   if (!tl) return;
+  const meta = toolMeta(toolName);
   const entry = document.createElement('div');
-  entry.className = 'tl-entry pending';
+  entry.className = `tl-entry ${meta.cls} pending`;
   entry.id = entryId;
+  entry.dataset.tipTitle = toolName;
+  entry.dataset.tip = meta.tip;
+
+  const urlPart = displayUrl ? `<span class="tl-url">${displayUrl.slice(0, 36)}</span>` : '';
   entry.innerHTML = `
+    <span class="tl-dot"></span>
     <span class="tl-time">${nowTime()}</span>
-    <span class="tl-tool">${label}</span>
+    <span class="tl-name">${meta.short}</span>
+    ${urlPart}
     <span class="tl-chars">–</span>
     <span class="tl-dur">–</span>`;
+
   tl.appendChild(entry);
   entry.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
-function updateTimelineEntry(entryId, status, chars, durationMs) {
+function updateTimelineEntry(entryId, toolName, status, chars, durationMs) {
   const entry = document.getElementById(entryId);
   if (!entry) return;
-  entry.className = 'tl-entry ' + status;
-  entry.querySelector('.tl-chars').textContent = chars > 0 ? fmt(chars) + ' ch' : '–';
-  entry.querySelector('.tl-dur').textContent = fmtMs(durationMs);
+  const meta = toolMeta(toolName);
+  entry.className = `tl-entry ${meta.cls} ${status}`;
+  const charsEl = entry.querySelector('.tl-chars');
+  const durEl   = entry.querySelector('.tl-dur');
+  if (charsEl) charsEl.textContent = chars > 0 ? fmt(chars)+' ch' : '–';
+  if (durEl)   durEl.textContent = fmtMs(durationMs);
 }
 
 // ─── Token stats ──────────────────────────────────────────────────────────────
@@ -125,11 +342,32 @@ function updateTokenStats(index) {
   if (!t) return;
   const el = document.getElementById(`tokens-${index}`);
   if (!el) return;
+  el.style.display = 'flex';
   el.innerHTML = `
-    <div class="tok-item"><span class="tok-label">Input</span><span class="tok-val">${fmt(t.inputTokens)}t</span></div>
-    <div class="tok-item"><span class="tok-label">Output</span><span class="tok-val">${fmt(t.outputTokens)}t</span></div>
-    <div class="tok-item"><span class="tok-label">Cache-read</span><span class="tok-val">${fmt(t.cacheRead)}t</span></div>
-    <div class="tok-item"><span class="tok-label">Cost</span><span class="tok-val cost">${fmtCost(t.costUsd)}</span></div>`;
+    <div class="tok-item"
+         data-tip-title="Input Tokens"
+         data-tip="Fresh input tokens sent to Claude — the most expensive tier. Each iteration re-sends the system prompt, tools, and conversation history. History pruning reduces this on iterations 2+.">
+      <span class="tok-label">Input</span>
+      <span class="tok-val">${fmt(t.inputTokens)}t</span>
+    </div>
+    <div class="tok-item"
+         data-tip-title="Output Tokens"
+         data-tip="Tokens generated by Claude — the reasoning, tool call decisions, and final JSON. Typically 5–10% of input volume.">
+      <span class="tok-label">Output</span>
+      <span class="tok-val">${fmt(t.outputTokens)}t</span>
+    </div>
+    <div class="tok-item"
+         data-tip-title="Cache-Read Tokens"
+         data-tip="Tokens served from Anthropic's prompt cache at $0.30/M — 10× cheaper than fresh input at $3.00/M. The system prompt and tool schemas are cached from iteration 2 onward.">
+      <span class="tok-label">Cache-read</span>
+      <span class="tok-val cache">${fmt(t.cacheRead)}t</span>
+    </div>
+    <div class="tok-item"
+         data-tip-title="Target Cost"
+         data-tip="Actual API cost for this target's agent loop — input + output + cache-read tokens, priced at Anthropic's current rates (Sonnet 4.6: $3/$15 per MTok in/out).">
+      <span class="tok-label">Cost</span>
+      <span class="tok-val cost">${fmtCost(t.costUsd)}</span>
+    </div>`;
 }
 
 // ─── Event handler ────────────────────────────────────────────────────────────
@@ -138,11 +376,10 @@ function handleEvent(e) {
 
     case 'run:start': {
       totalTargets = e.targets.length;
-      document.getElementById('run-status').textContent = 'Running';
-      document.getElementById('run-status').style.color = 'var(--accent)';
+      startElapsed();
+      const statusEl = document.getElementById('run-status');
+      if (statusEl) { statusEl.textContent = 'Running'; statusEl.style.color = 'var(--accent)'; }
       document.getElementById('score-bar').style.display = 'flex';
-      // Only initialize scores to 0 on a fresh run — skip on reconnect mid-run
-      // so buffered target:done events replay correctly without a visible 0/3 flash
       if (!scoresInitialized) {
         scoresInitialized = true;
         document.getElementById('score-raw').textContent = `0/${totalTargets}`;
@@ -161,12 +398,41 @@ function handleEvent(e) {
       const el = document.getElementById(`baseline-${e.index}`);
       if (!el) break;
       const t = targets[e.index];
-      if (t) t.rawSuccess = e.dataExtracted;
-      el.innerHTML = `
-        <div class="stat"><span class="stat-key">HTTP</span><span class="stat-val ${e.blocked ? 'blocked' : ''}">${e.status}${e.blocked ? ' (BLOCKED)' : ' (ok)'}</span></div>
-        <div class="stat"><span class="stat-key">Data</span><span class="stat-val ${e.dataExtracted ? 'success' : 'blocked'}">${e.dataExtracted ? 'YES' : 'NO'}</span></div>
-        <div class="stat"><span class="stat-key">Latency</span><span class="stat-val">${fmtMs(e.latencyMs)}</span></div>`;
+      if (t) { t.rawSuccess = e.dataExtracted; t.rawLatencyMs = e.latencyMs; }
+
+      const statusTip = e.blocked
+        ? 'The server returned a hard block. This is a bot-detection response — increasing retries or changing headers won\'t help without proxy rotation and browser-level fingerprinting.'
+        : 'Server responded with real content — not all sites block raw HTTP. LinkedIn/Booking/G2 use different protection layers, so results vary.';
+
+      const dataTip = e.dataExtracted
+        ? 'Real, extractable data was found in the response body. Signal detection checks for domain-specific markers (prices, ratings, employee counts) — not just HTTP 200.'
+        : 'Response body contained no extractable data signal. Either a block page, JavaScript-only content, or a redirect to a login wall.';
+
+      // Build stats using DOM (no innerHTML for user data)
+      el.innerHTML = '';
+      const stats = [
+        { key: 'HTTP',    val: `${e.status}${e.blocked ? ' (BLOCKED)' : ' (ok)'}`, cls: e.blocked ? 'blocked' : '', tipTitle: `HTTP ${e.status}`, tip: statusTip },
+        { key: 'Data',    val: e.dataExtracted ? 'YES' : 'NO', cls: e.dataExtracted ? 'success' : 'blocked', tipTitle: 'Data Extracted', tip: dataTip },
+        { key: 'Latency', val: fmtMs(e.latencyMs), cls: 'muted', tipTitle: 'Raw HTTP Latency', tip: 'Time from fetch() call to response body. Raw HTTP is fast — but getting a block page quickly isn\'t useful.' },
+      ];
+      stats.forEach(s => {
+        const row = document.createElement('div');
+        row.className = 'bstat';
+        const key = document.createElement('span');
+        key.className = 'bstat-key';
+        key.textContent = s.key;
+        const val = document.createElement('span');
+        val.className = `bstat-val ${s.cls}`;
+        val.textContent = s.val;
+        val.dataset.tipTitle = s.tipTitle;
+        val.dataset.tip = s.tip;
+        row.appendChild(key);
+        row.appendChild(val);
+        el.appendChild(row);
+      });
+
       updateScores();
+      updateLatencyBars(e.index);
       break;
     }
 
@@ -174,15 +440,14 @@ function handleEvent(e) {
       if (!targets[e.index]) targets[e.index] = { toolCalls: {}, reasoning: '', inputTokens: 0, outputTokens: 0, cacheRead: 0, costUsd: 0 };
       const entryId = `tl-${e.index}-${e.toolName}-${Date.now()}`;
       targets[e.index].toolCalls[e.toolName + '_latest'] = entryId;
-      const label = e.toolName + (e.displayUrl ? ' → ' + e.displayUrl.slice(0, 32) : '');
-      addTimelineEntry(e.index, label, entryId);
+      addTimelineEntry(e.index, e.toolName, e.displayUrl, entryId);
       break;
     }
 
     case 'tool:result': {
       const t = targets[e.index];
       const entryId = t && t.toolCalls[e.toolName + '_latest'];
-      if (entryId) updateTimelineEntry(entryId, e.status, e.chars, e.durationMs);
+      if (entryId) updateTimelineEntry(entryId, e.toolName, e.status, e.chars, e.durationMs);
       break;
     }
 
@@ -192,17 +457,18 @@ function handleEvent(e) {
       t.reasoning += e.text;
       const el = document.getElementById(`reasoning-${e.index}`);
       if (el) { el.textContent = t.reasoning; el.scrollTop = el.scrollHeight; }
+      const countEl = document.getElementById(`reasoning-count-${e.index}`);
+      if (countEl) countEl.textContent = `(${t.reasoning.length} chars)`;
       break;
     }
 
     case 'llm:usage': {
-      // index:-1 is used for the synthesis Haiku call (not a target) — skip token stat update
       const t = e.index >= 0 ? targets[e.index] : null;
       if (t) {
-        t.inputTokens += e.inputTokens;
+        t.inputTokens  += e.inputTokens;
         t.outputTokens += e.outputTokens;
-        t.cacheRead += e.cacheReadTokens;
-        t.costUsd += e.costUsd;
+        t.cacheRead    += e.cacheReadTokens;
+        t.costUsd      += e.costUsd;
         updateTokenStats(e.index);
       }
       updateBudget(e.cumulativeCostUsd, maxUsd);
@@ -210,14 +476,17 @@ function handleEvent(e) {
     }
 
     case 'budget:warn': {
-      maxUsd = e.maxUsd;
       updateBudget(e.cumulativeCostUsd, e.maxUsd);
-      flashBudgetWarn(e.pct);
+      const badge = document.getElementById('warn-badge');
+      const chip  = document.getElementById('warn-chip');
+      if (badge && chip) {
+        badge.style.display = 'flex';
+        chip.textContent = `⚠ ${Math.round(e.pct * 100)}% of cap used`;
+      }
       break;
     }
 
     case 'budget:abort': {
-      maxUsd = e.maxUsd;
       updateBudget(e.cumulativeCostUsd, e.maxUsd);
       let banner = document.getElementById('abort-banner');
       if (!banner) {
@@ -227,29 +496,33 @@ function handleEvent(e) {
         document.querySelector('main').prepend(banner);
       }
       banner.style.display = 'block';
-      banner.textContent = `⚠ Budget cap ${fmtCost(e.maxUsd)} reached ($${e.cumulativeCostUsd.toFixed(3)} used) — remaining targets skipped.`;
+      banner.textContent = `⚠ Budget cap ${fmtCost(e.maxUsd)} reached (${fmtCost(e.cumulativeCostUsd)} used) — remaining targets skipped. Partial results shown below.`;
       break;
     }
 
     case 'target:done': {
       setPill(e.index, e.success ? 'success' : 'fail');
       const t = targets[e.index];
-      if (t) t.bdSuccess = e.success;
+      if (t) { t.bdSuccess = e.success; t.bdLatencyMs = e.latencyMs; }
       updateScores();
+      updateLatencyBars(e.index);
 
-      // Show outcome summary in the BD column (use textContent to avoid XSS)
       const outcomeEl = document.getElementById(`outcome-${e.index}`);
       if (outcomeEl) {
+        outcomeEl.className = `bd-outcome ${e.success ? 'success-outcome' : 'fail-outcome'}`;
         outcomeEl.style.display = 'flex';
         outcomeEl.innerHTML = '';
+
         const icon = document.createElement('span');
-        icon.className = `outcome-icon ${e.success ? 'success' : 'fail'}`;
+        icon.className = 'outcome-icon ' + (e.success ? 's' : 'f');
         icon.textContent = e.success ? '✓' : '✗';
+
         const text = document.createElement('span');
-        text.className = `outcome-text${e.success ? '' : ' outcome-err'}`;
+        text.className = 'outcome-text' + (e.success ? '' : ' err');
         text.textContent = e.success
           ? `${e.itemsExtracted} item${e.itemsExtracted !== 1 ? 's' : ''} extracted · ${fmtMs(e.latencyMs)}`
-          : (e.error ?? 'failed').slice(0, 90);
+          : (e.error ?? 'failed').slice(0, 100);
+
         outcomeEl.appendChild(icon);
         outcomeEl.appendChild(text);
       }
@@ -257,28 +530,60 @@ function handleEvent(e) {
     }
 
     case 'synthesis:text': {
-      document.getElementById('synthesis-card').style.display = 'block';
-      document.getElementById('synthesis-text').textContent += e.text;
+      const card = document.getElementById('synthesis-card');
+      card.style.display = 'block';
+      const body = document.getElementById('synthesis-text');
+      // Remove cursor if present, append text, re-add cursor
+      const cursor = body.querySelector('.synthesis-cursor');
+      if (cursor) cursor.remove();
+      body.appendChild(document.createTextNode(e.text));
+      const newCursor = document.createElement('span');
+      newCursor.className = 'synthesis-cursor';
+      body.appendChild(newCursor);
       break;
     }
 
     case 'run:done': {
-      document.getElementById('run-status').textContent = 'Complete';
-      document.getElementById('run-status').style.color = 'var(--success)';
-      const dot = document.querySelector('.logo-dot');
-      if (dot) { dot.style.animation = 'none'; dot.style.background = 'var(--success)'; dot.style.boxShadow = '0 0 8px var(--success)'; }
+      stopElapsed();
+      const statusEl = document.getElementById('run-status');
+      if (statusEl) { statusEl.textContent = 'Complete ✓'; statusEl.style.color = 'var(--success)'; }
+
+      const dot = document.querySelector('.brand-dot');
+      if (dot) dot.className = 'brand-dot done';
+
+      // Stop ring animation
+      const ring = document.querySelector('.brand-ring');
+      if (ring) ring.style.animation = 'none';
 
       updateBudget(e.totalCostUsd, maxUsd);
       document.getElementById('score-raw').textContent = `${e.scoreRaw}/${e.totalTargets}`;
       document.getElementById('score-bd').textContent  = `${e.scoreBd}/${e.totalTargets}`;
+      updateScores();
 
+      // Kill synthesis cursor
+      const cursor = document.querySelector('.synthesis-cursor');
+      if (cursor) cursor.className = 'synthesis-cursor done';
+
+      // Run summary
       const totalsCard = document.getElementById('totals-card');
       totalsCard.style.display = 'block';
-      document.getElementById('totals-grid').innerHTML = `
-        <div class="totals-cell"><span class="t-label">Total Cost</span><span class="t-val cost-total">${fmtCost(e.totalCostUsd)}</span></div>
-        <div class="totals-cell"><span class="t-label">Input Tokens</span><span class="t-val">${fmt(e.totalInputTokens)}</span></div>
-        <div class="totals-cell"><span class="t-label">Output Tokens</span><span class="t-val">${fmt(e.totalOutputTokens)}</span></div>
-        <div class="totals-cell"><span class="t-label">Bright Data MCP</span><span class="t-val highlight">${e.scoreBd}/${e.totalTargets} success</span></div>`;
+      const grid = document.getElementById('totals-grid');
+      const cells = [
+        { label: 'Total Cost', val: fmtCost(e.totalCostUsd), cls: 'cost-total', tipTitle: 'Total API Cost', tip: 'Combined cost of all agent iterations across 3 targets + Haiku synthesis. Computed from Anthropic\'s published pricing: Sonnet $3/$15 per MTok in/out, Haiku $1/$5 per MTok in/out, cache reads $0.30/$0.10 per MTok.' },
+        { label: 'Input Tokens', val: fmt(e.totalInputTokens), cls: '', tipTitle: 'Total Input Tokens', tip: 'Sum of all input tokens across all Claude API calls. Includes system prompt, tool schemas, conversation history, and tool results. History pruning reduces this on iterations 2+.' },
+        { label: 'Output Tokens', val: fmt(e.totalOutputTokens), cls: '', tipTitle: 'Total Output Tokens', tip: 'Tokens generated by Claude — tool call decisions, reasoning, and final JSON results. Typically 5–15% of input volume.' },
+        { label: 'Success Rate', val: `${e.scoreBd}/${e.totalTargets}`, cls: 'highlight', tipTitle: 'Bright Data MCP Success Rate', tip: 'Targets where Bright Data successfully extracted real data. Raw HTTP comparison shows why proxy infrastructure matters for bot-protected sites.' },
+      ];
+      grid.innerHTML = '';
+      cells.forEach(c => {
+        const cell = document.createElement('div');
+        cell.className = 'totals-cell';
+        cell.dataset.tipTitle = c.tipTitle;
+        cell.dataset.tip = c.tip;
+        cell.innerHTML = `<span class="t-label">${c.label}</span><span class="t-val ${c.cls}">${c.val}</span>`;
+        grid.appendChild(cell);
+      });
+
       break;
     }
   }
@@ -288,16 +593,19 @@ function handleEvent(e) {
 function connect() {
   const es = new EventSource('/events');
   es.onopen = () => {
-    document.getElementById('run-status').textContent = 'Connected';
-    document.getElementById('run-status').style.color = '';
+    const el = document.getElementById('run-status');
+    if (el && el.textContent === 'Connecting…') {
+      el.textContent = 'Connected';
+      el.style.color = '';
+    }
   };
   es.onmessage = msg => {
     try { handleEvent(JSON.parse(msg.data)); }
     catch (err) { console.error('Event parse error', err, msg.data); }
   };
   es.onerror = () => {
-    document.getElementById('run-status').textContent = 'Reconnecting…';
-    document.getElementById('run-status').style.color = 'var(--warn)';
+    const el = document.getElementById('run-status');
+    if (el) { el.textContent = 'Reconnecting…'; el.style.color = 'var(--warn)'; }
     es.close();
     setTimeout(connect, 2000);
   };
