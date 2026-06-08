@@ -24,3 +24,5 @@ export const BRIGHTDATA_API_TOKEN = requireEnv(
 export const POLLING_TIMEOUT = parseInt(process.env.BRIGHTDATA_POLLING_TIMEOUT ?? '120', 10);
 export const GROUPS = process.env.BRIGHTDATA_GROUPS ?? 'browser';
 export const MCP_LOG_LEVEL = 'error' as const;
+export const MAX_USD = parseFloat(process.env.MAX_USD ?? '1.00');
+export const PORT = parseInt(process.env.PORT ?? '3456', 10);

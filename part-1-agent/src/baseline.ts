@@ -1,4 +1,5 @@
 import type { BaselineResult } from './tools.js';
+import { emit } from './events.js';
 
 const BLOCK_PATTERNS = [
   'just a moment',
@@ -52,7 +53,7 @@ export function extractDataSignal(url: string, body: string): boolean {
   return body.length > 10_000 && !detectBlock(body, 200);
 }
 
-export async function runBaseline(url: string): Promise<BaselineResult> {
+export async function runBaseline(url: string, targetIndex = 0): Promise<BaselineResult> {
   const startedAt = new Date().toISOString();
   const t0 = performance.now();
 
@@ -67,7 +68,7 @@ export async function runBaseline(url: string): Promise<BaselineResult> {
     const isBlocked = detectBlock(body, res.status);
     const dataExtracted = !isBlocked && extractDataSignal(url, body);
 
-    return {
+    const result: BaselineResult = {
       url,
       method: 'raw_http',
       status: res.status,
@@ -78,8 +79,10 @@ export async function runBaseline(url: string): Promise<BaselineResult> {
       startedAt,
       error: null,
     };
+    emit({ type: 'baseline:done', index: targetIndex, blocked: isBlocked, dataExtracted, latencyMs, status: res.status });
+    return result;
   } catch (err) {
-    return {
+    const result: BaselineResult = {
       url,
       method: 'raw_http',
       status: 0,
@@ -90,5 +93,7 @@ export async function runBaseline(url: string): Promise<BaselineResult> {
       startedAt,
       error: String(err),
     };
+    emit({ type: 'baseline:done', index: targetIndex, blocked: false, dataExtracted: false, latencyMs: result.latencyMs, status: 0 });
+    return result;
   }
 }

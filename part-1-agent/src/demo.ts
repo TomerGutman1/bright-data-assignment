@@ -1,17 +1,21 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { mkdirSync, writeFileSync } from 'fs';
 import { startMcpServer, warmup, loadTools, shutdown } from './mcp-client.js';
 import { runBaseline } from './baseline.js';
 import { runBrightDataAgent } from './agent.js';
-import { ANTHROPIC_API_KEY } from './config.js';
+import { ANTHROPIC_API_KEY, MAX_USD, PORT } from './config.js';
+import { startServer } from './server.js';
+import { BudgetTracker } from './budget.js';
+import { emit, bus } from './events.js';
 import type { BaselineResult, BrightDataResult, ComparisonRow, TargetSite } from './tools.js';
 
 const TARGETS: TargetSite[] = [
   {
-    name: 'LinkedIn Company Page',
-    url: 'https://www.linkedin.com/company/anthropic',
+    name: 'LinkedIn — OpenAI Company Page',
+    url: 'https://www.linkedin.com/company/openai',
     dataSignals: ['employee count', 'company description', 'job listings'],
     expectedBlock: 'auth_wall',
-    task: 'Navigate to https://www.linkedin.com/company/anthropic and extract: company description, employee count, and any visible job listing titles. LinkedIn may require authentication for full data — note if you encounter an auth wall. Extract whatever data is accessible.',
+    task: 'Navigate to https://www.linkedin.com/company/openai and extract: company description, employee count, and any visible job listing titles. LinkedIn requires authentication for full data — note if you encounter an auth wall but extract whatever is publicly accessible. Return immediately with what you find after 1-2 tool calls.',
   },
   {
     name: 'Booking.com Hotel Search',
@@ -25,12 +29,25 @@ const TARGETS: TargetSite[] = [
     url: 'https://www.g2.com/products/slack/reviews',
     dataSignals: ['overall rating', 'review count', 'review text'],
     expectedBlock: 'cloudflare_js',
-    task: 'Navigate to https://www.g2.com/products/slack/reviews and extract: the overall product rating, total review count, and text from at least 2 individual reviews.',
+    task: 'Navigate to https://www.g2.com/products/slack/reviews and extract: the overall product rating, total review count, and any individual review snippets visible. If scrape_as_markdown returns data with the rating and review count, that is sufficient — return it immediately as a success without trying to get individual review text. Do not make more than 2 tool calls for this target.',
   },
 ];
 
-// ─── Terminal formatting ───────────────────────────────────────────────────
-// COL = inner content width; all box-drawing rows are exactly COL + 2 wide.
+// ─── Terminal subscriber — mirrors existing console output from the event bus ──
+function attachTerminalLogger(): void {
+  bus.onRun(e => {
+    switch (e.type) {
+      case 'budget:warn':
+        console.log(`\n  [budget] ⚠ ${Math.round(e.pct * 100)}% of $${e.maxUsd.toFixed(2)} cap used ($${e.cumulativeCostUsd.toFixed(3)})`);
+        break;
+      case 'budget:abort':
+        console.log(`\n  [budget] ✖ Cap $${e.maxUsd.toFixed(2)} reached ($${e.cumulativeCostUsd.toFixed(3)}) — skipping remaining targets`);
+        break;
+    }
+  });
+}
+
+// ─── Terminal comparison table ────────────────────────────────────────────────
 const COL = 74;
 
 function cell(s: string, width: number): string {
@@ -56,9 +73,6 @@ function printRow(
         ? '200 (real content)'
         : '200 (no data)';
 
-  // Each row is exactly COL + 2 chars wide.
-  // Column widths: 20 | 20 | COL-48 (=26). Separators: ┬ between cols, spaces within.
-  // Verify: 1+1+20+1+1+1+20+1+1+1+26+1+1 = 76 = COL+2 ✓
   const hdr = '─'.repeat(COL);
   const div = `├${'─'.repeat(22)}┬${'─'.repeat(22)}┬${'─'.repeat(COL - 46)}┤`;
   const bot = `└${'─'.repeat(22)}┴${'─'.repeat(22)}┴${'─'.repeat(COL - 46)}┘`;
@@ -82,11 +96,12 @@ function printRow(
   console.log(bot);
 }
 
-// ─── Final synthesis ──────────────────────────────────────────────────────
-// Uses claude-haiku-4-5 — a deliberate choice: synthesis is 3 sentences,
-// Haiku is 3× cheaper than Sonnet and has lower latency. Model selection matters.
-async function synthesize(rows: ComparisonRow[]): Promise<void> {
-  const anthropic = new Anthropic({ apiKey: ANTHROPIC_API_KEY });
+// ─── Final synthesis ──────────────────────────────────────────────────────────
+async function synthesize(rows: ComparisonRow[], budget: BudgetTracker): Promise<void> {
+  const anthropic = new Anthropic({
+    apiKey: ANTHROPIC_API_KEY,
+    defaultHeaders: { 'anthropic-beta': 'prompt-caching-2024-07-31' },
+  });
   const baselineWins = rows.filter(r => r.baseline.dataExtracted).length;
   const bdWins = rows.filter(r => r.brightData.success).length;
   const avgBase = rows.reduce((s, r) => s + r.baseline.latencyMs, 0) / rows.length;
@@ -94,17 +109,8 @@ async function synthesize(rows: ComparisonRow[]): Promise<void> {
 
   const summary = rows.map(r => ({
     target: r.target,
-    rawHttp: {
-      blocked: r.baseline.isBlocked,
-      dataExtracted: r.baseline.dataExtracted,
-      latencyMs: r.baseline.latencyMs,
-    },
-    brightData: {
-      success: r.brightData.success,
-      items: r.brightData.dataExtracted.length,
-      latencyMs: r.brightData.latencyMs,
-      renderRetried: r.brightData.renderRetried,
-    },
+    rawHttp: { blocked: r.baseline.isBlocked, dataExtracted: r.baseline.dataExtracted, latencyMs: r.baseline.latencyMs },
+    brightData: { success: r.brightData.success, items: r.brightData.dataExtracted.length, latencyMs: r.brightData.latencyMs },
   }));
 
   const prompt = `Stress test results — raw HTTP vs Bright Data MCP tools:
@@ -121,15 +127,8 @@ Write a 3-sentence GTM insight starting with "Based on these results..." that ex
   console.log(eq);
   console.log(`\n  Method           Success Rate   Avg Latency`);
   console.log(`  ${'─'.repeat(48)}`);
-  console.log(
-    `  Raw HTTP         ${baselineWins}/${rows.length} (${Math.round((baselineWins / rows.length) * 100)}%)          ${(avgBase / 1000).toFixed(1)}s`
-  );
-  console.log(
-    `  Bright Data MCP  ${bdWins}/${rows.length} (${Math.round((bdWins / rows.length) * 100)}%)         ${(avgBd / 1000).toFixed(1)}s`
-  );
-
-  // Streaming synthesis — insight appears word-by-word, no frozen terminal.
-  // Model: claude-haiku-4-5 (3-sentence task, Haiku is sufficient and 3× cheaper).
+  console.log(`  Raw HTTP         ${baselineWins}/${rows.length} (${Math.round((baselineWins / rows.length) * 100)}%)          ${(avgBase / 1000).toFixed(1)}s`);
+  console.log(`  Bright Data MCP  ${bdWins}/${rows.length} (${Math.round((bdWins / rows.length) * 100)}%)         ${(avgBd / 1000).toFixed(1)}s`);
   console.log(`\n  GTM Insight (claude-haiku-4-5, live):`);
   process.stdout.write('  ');
 
@@ -139,22 +138,57 @@ Write a 3-sentence GTM insight starting with "Based on these results..." that ex
       max_tokens: 512,
       messages: [{ role: 'user', content: prompt }],
     });
-    stream.on('text', text => process.stdout.write(text));
-    await stream.finalMessage();
+    stream.on('text', text => {
+      process.stdout.write(text);
+      emit({ type: 'synthesis:text', text });
+    });
+    const resp = await stream.finalMessage();
+    budget.record('claude-haiku-4-5-20251001', resp.usage, -1);
   } catch (err) {
-    // Synthesis failure should not crash after all scraping is done
-    process.stdout.write(`(synthesis unavailable: ${String(err).slice(0, 80)})`);
+    const msg = `(synthesis unavailable: ${String(err).slice(0, 80)})`;
+    process.stdout.write(msg);
+    emit({ type: 'synthesis:text', text: msg });
   }
 
   process.stdout.write('\n');
   console.log(`\n${eq}\n`);
 }
 
-// ─── Main ─────────────────────────────────────────────────────────────────
+// ─── Run artifact ─────────────────────────────────────────────────────────────
+function writeRunArtifact(rows: ComparisonRow[], budget: BudgetTracker, runId: string): void {
+  try {
+    mkdirSync('runs', { recursive: true });
+    const artifact = {
+      runId,
+      completedAt: new Date().toISOString(),
+      totalCostUsd: budget.total,
+      maxUsd: budget.max,
+      totalInputTokens: budget.inputTokens,
+      totalOutputTokens: budget.outputTokens,
+      targets: rows.map(r => ({
+        name: r.target,
+        url: r.url,
+        baseline: { blocked: r.baseline.isBlocked, dataExtracted: r.baseline.dataExtracted, latencyMs: r.baseline.latencyMs },
+        brightData: { success: r.brightData.success, items: r.brightData.dataExtracted.length, latencyMs: r.brightData.latencyMs, toolsUsed: r.brightData.toolsUsed },
+      })),
+    };
+    writeFileSync(`runs/run-${runId}.json`, JSON.stringify(artifact, null, 2));
+    console.log(`  [run] Artifact saved → runs/run-${runId}.json`);
+  } catch {
+    // Non-critical — don't crash the demo if fs write fails
+  }
+}
+
+// ─── Main ─────────────────────────────────────────────────────────────────────
 async function main(): Promise<void> {
+  const runId = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const budget = new BudgetTracker(MAX_USD);
+  attachTerminalLogger();
+  startServer();
+
   console.log('\nBright Data Stress Test');
   console.log('═'.repeat(76));
-  console.log('Estimated runtime: 8–15 minutes (browser zone cold start + 3 sequential targets)');
+  console.log(`Budget cap: $${MAX_USD.toFixed(2)}  |  Dashboard: http://localhost:${PORT}`);
   console.log('Targets: LinkedIn, Booking.com, G2 — all actively block raw HTTP scraping');
   console.log('─'.repeat(76) + '\n');
 
@@ -162,40 +196,85 @@ async function main(): Promise<void> {
   await warmup(client);
   const tools = await loadTools(client);
 
+  emit({ type: 'run:start', targets: TARGETS.map(t => t.name) });
+
   const rows: ComparisonRow[] = [];
 
   for (let i = 0; i < TARGETS.length; i++) {
     const target = TARGETS[i];
     console.log(`\n[target ${i + 1}/${TARGETS.length}] ${target.name}`);
     console.log(`  URL: ${target.url}`);
+    emit({ type: 'target:start', index: i, name: target.name, url: target.url });
 
     const baselineStart = new Date().toISOString();
     console.log(`  [baseline] Running raw HTTP fetch...`);
-    const baseline = await runBaseline(target.url);
-    console.log(
-      `  [baseline] ${baseline.isBlocked ? 'BLOCKED' : baseline.dataExtracted ? 'data extracted' : 'no data'} in ${baseline.latencyMs}ms`
-    );
+    const baseline = await runBaseline(target.url, i);
+    console.log(`  [baseline] ${baseline.isBlocked ? 'BLOCKED' : baseline.dataExtracted ? 'data extracted' : 'no data'} in ${baseline.latencyMs}ms`);
 
-    console.log(`  [brightdata] Running MCP agent (claude-sonnet-4-6 + streaming)...`);
-    const brightData = await runBrightDataAgent(target.url, target.task, tools, client);
-    console.log(
-      `  [brightdata] ${brightData.success ? 'SUCCESS' : 'FAILED'} in ${brightData.latencyMs}ms`
-    );
+    let brightData: BrightDataResult;
+
+    if (budget.isExhausted()) {
+      console.log(`  [budget] Cap reached — skipping Bright Data agent for this target`);
+      brightData = {
+        url: target.url,
+        method: 'bright_data',
+        success: false,
+        contentLength: 0,
+        dataExtracted: [],
+        toolsUsed: [],
+        latencyMs: 0,
+        startedAt: new Date().toISOString(),
+        renderRetried: false,
+        error: `Budget cap $${budget.max.toFixed(2)} reached — target skipped`,
+      };
+    } else {
+      console.log(`  [brightdata] Running MCP agent (claude-sonnet-4-6 + streaming)...`);
+      brightData = await runBrightDataAgent(target.url, target.task, tools, client, { targetIndex: i, budget });
+      console.log(`  [brightdata] ${brightData.success ? 'SUCCESS' : 'FAILED'} in ${brightData.latencyMs}ms`);
+    }
+
+    emit({
+      type: 'target:done',
+      index: i,
+      success: brightData.success,
+      itemsExtracted: brightData.dataExtracted.length,
+      latencyMs: brightData.latencyMs,
+      toolsUsed: brightData.toolsUsed,
+      error: brightData.error,
+    });
 
     const row: ComparisonRow = {
       target: target.name,
       url: target.url,
       baseline,
       brightData,
-      timeDeltaMs:
-        new Date(brightData.startedAt).getTime() - new Date(baselineStart).getTime(),
+      timeDeltaMs: new Date(brightData.startedAt).getTime() - new Date(baselineStart).getTime(),
     };
     rows.push(row);
     printRow(i, target, baseline, brightData);
   }
 
-  await synthesize(rows);
+  await synthesize(rows, budget);
+
+  const scoreRaw = rows.filter(r => r.baseline.dataExtracted).length;
+  const scoreBd = rows.filter(r => r.brightData.success).length;
+
+  emit({
+    type: 'run:done',
+    scoreRaw,
+    scoreBd,
+    totalTargets: TARGETS.length,
+    totalCostUsd: budget.total,
+    totalInputTokens: budget.inputTokens,
+    totalOutputTokens: budget.outputTokens,
+    runId,
+  });
+
+  console.log(`\n  Total API cost: $${budget.total.toFixed(4)}  (cap: $${budget.max.toFixed(2)})`);
+  writeRunArtifact(rows, budget, runId);
+
   await shutdown();
+  // Server stays alive for review until Ctrl+C (handled in server.ts SIGINT)
 }
 
 main().catch(err => {

@@ -60,19 +60,24 @@ After all 3 targets, Claude Haiku streams a GTM insight live:
 git clone https://github.com/tomergutman/bright-data-assignment
 cd bright-data-assignment/part-1-agent
 cp .env.example .env
-# Fill in 2 API keys (links in .env.example)
+# ANTHROPIC_API_KEY is included in the submission email (budget-capped key for review)
+# BRIGHTDATA_API_TOKEN: brightdata.com → Account → API Token
 npm install
 npm run demo
 ```
 
 No Docker. No build step. `npm run demo` is all you need after filling the `.env`.
 
+A **live dashboard** opens automatically at `http://localhost:3456` — shows real-time tool calls, per-target token usage, and a running cost meter against the `MAX_USD` budget cap.
+
 ## Environment Variables
 
 | Variable | Required | Where to get it |
 |----------|----------|-----------------|
-| `ANTHROPIC_API_KEY` | Yes | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) |
+| `ANTHROPIC_API_KEY` | Yes | Provided in submission email (budget-capped for review) |
 | `BRIGHTDATA_API_TOKEN` | Yes | brightdata.com → Account → API Token (free tier works) |
+| `MAX_USD` | No | Hard budget cap — run aborts gracefully if exceeded (default: `1.00`) |
+| `PORT` | No | Dashboard port (default: `3456`) |
 | `BRIGHTDATA_GROUPS` | No | Defaults to `browser` |
 | `BRIGHTDATA_POLLING_TIMEOUT` | No | Defaults to `120` (seconds) |
 

@@ -13,17 +13,14 @@ import type { ToolCallResult } from './tools.js';
 // Pinned: @modelcontextprotocol/sdk v1.9→v1.12 broke StdioClientTransport constructor.
 // Do not change to a caret version without testing.
 
+// Minimal allowlist — only tools the system prompt actually routes to.
+// get_html removed: was the $1.8MB culprit. screenshot/scroll/click_ref unused in practice.
+// Fewer schemas = smaller per-iteration tool payload.
 const RELEVANT_TOOLS = new Set([
   'scrape_as_markdown',
-  'scrape_as_html',
-  'search_engine',
   'scraping_browser_navigate',
-  'scraping_browser_get_html',
   'scraping_browser_snapshot',
-  'scraping_browser_screenshot',
-  'scraping_browser_wait',
-  'scraping_browser_click_ref',
-  'scraping_browser_scroll',
+  'scraping_browser_wait', // needed for Cloudflare JS challenge resolution on G2/aggressive sites
 ]);
 
 let clientInstance: Client | null = null;

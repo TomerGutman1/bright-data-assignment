@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bright Data Stress Test</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="header-top">
+        <div class="logo-area">
+          <span class="logo-dot"></span>
+          <h1>Bright Data Stress Test</h1>
+        </div>
+        <div class="status-area">
+          <span id="budget-warn-label"></span>
+          <span class="run-status" id="run-status">Connecting…</span>
+        </div>
+      </div>
+      <div class="budget-bar-wrap">
+        <div class="budget-labels">
+          <span class="budget-title">API Budget</span>
+          <span class="budget-amount"><span id="cost-used">$0.000</span> / <span id="cost-max">$1.00</span></span>
+        </div>
+        <div class="budget-track">
+          <div class="budget-fill" id="budget-fill" style="width:0%"></div>
+        </div>
+        <span class="budget-pct" id="budget-pct">0%</span>
+      </div>
+    </header>
+
+    <main>
+      <div class="score-bar" id="score-bar" style="display:none">
+        <div class="score-item">
+          <span class="score-label">Raw HTTP</span>
+          <span class="score-value" id="score-raw">–</span>
+        </div>
+        <div class="score-divider">vs</div>
+        <div class="score-item bright">
+          <span class="score-label">Bright Data MCP</span>
+          <span class="score-value" id="score-bd">–</span>
+        </div>
+      </div>
+
+      <div id="targets"></div>
+
+      <div class="synthesis-card" id="synthesis-card" style="display:none">
+        <div class="card-header">
+          <span class="card-tag synthesis-tag">GTM Synthesis · claude-haiku-4-5</span>
+        </div>
+        <div class="synthesis-text" id="synthesis-text"></div>
+      </div>
+
+      <div class="totals-card" id="totals-card" style="display:none">
+        <div class="card-header">
+          <span class="card-tag">Run Summary</span>
+        </div>
+        <div class="totals-grid" id="totals-grid"></div>
+      </div>
+    </main>
+  </div>
+  <script src="/dashboard.js"></script>
+</body>
+</html>
