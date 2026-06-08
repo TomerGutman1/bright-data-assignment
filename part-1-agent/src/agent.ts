@@ -3,7 +3,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { ANTHROPIC_API_KEY } from './config.js';
 import { callToolWithTimeout } from './mcp-client.js';
-import { detectIncompleteRender, parseToolError } from './tools.js';
+import { detectIncompleteRender, parseToolError, extractText } from './tools.js';
 import type { BrightDataResult, ToolCallResult } from './tools.js';
 import { emit } from './events.js';
 import type { BudgetTracker } from './budget.js';
@@ -47,17 +47,6 @@ function buildCachedTools(mcpTools: Tool[]): CacheableTool[] {
 const CACHED_SYSTEM = [
   { type: 'text' as const, text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' as const } },
 ];
-
-function extractText(content: unknown): string {
-  if (!Array.isArray(content)) return String(content ?? '');
-  return content
-    .filter(
-      (c): c is { type: string; text: string } =>
-        c != null && typeof c === 'object' && 'text' in c && typeof c.text === 'string'
-    )
-    .map(c => c.text)
-    .join('\n');
-}
 
 // A1: Prune old tool-result messages to stubs so they aren't re-sent at full size.
 // Only the most recent tool-result user message keeps its full content.

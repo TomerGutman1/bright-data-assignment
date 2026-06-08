@@ -83,6 +83,16 @@ export interface NormalizedError {
   message: string;
 }
 
+// Concatenate the text fields of an MCP tool-result content array.
+export function extractText(content: unknown): string {
+  if (!Array.isArray(content)) return String(content ?? '');
+  return content
+    .filter((c): c is { type: string; text: string } =>
+      c != null && typeof c === 'object' && 'text' in c && typeof (c as { text: unknown }).text === 'string')
+    .map(c => c.text)
+    .join('\n');
+}
+
 export function parseToolError(result: unknown): NormalizedError {
   const msg = String(result).toLowerCase();
   if (msg.includes('429') || msg.includes('rate limit') || msg.includes('quota')) {

@@ -1,17 +1,8 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { callToolWithTimeout } from './mcp-client.js';
 import { emit } from './events.js';
+import { extractText } from './tools.js';
 import type { BrightDataResult, TargetSite, ToolCallResult } from './tools.js';
-
-// Extract concatenated text from an MCP tool result's content array.
-function extractText(content: unknown): string {
-  if (!Array.isArray(content)) return String(content ?? '');
-  return content
-    .filter((c): c is { type: string; text: string } =>
-      c != null && typeof c === 'object' && 'text' in c && typeof (c as { text: unknown }).text === 'string')
-    .map(c => c.text)
-    .join('\n');
-}
 
 // DIRECT MODE — runs Bright Data's scrape_as_markdown with NO Claude in the loop.
 // Used as a fallback when the Claude API is exhausted: the intelligent agent can't

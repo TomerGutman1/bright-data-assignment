@@ -13,8 +13,9 @@ export interface ClassifiedError {
 }
 
 function getStatus(err: unknown): number {
-  if (err != null && typeof err === 'object' && 'status' in err) {
-    return Number((err as { status: number }).status) || 0;
+  if (err != null && typeof err === 'object') {
+    const e = err as { status?: number; statusCode?: number };
+    return Number(e.status ?? e.statusCode) || 0;
   }
   return 0;
 }
@@ -39,8 +40,9 @@ export function classifyApiError(err: unknown): ClassifiedError {
     return { type: 'quota_exhausted', fatal: true, retryAfterSec: 0,
       message: 'API credit balance exhausted.' };
   }
-  // Auth — fatal, the key is invalid/revoked
-  if (status === 401 || status === 403 && text.includes('authentication')) {
+  // Auth — fatal, the key is invalid/revoked. 401 always; 403 only if auth-related
+  // (a bare 403 from a scraped site is a block, not an API-key failure).
+  if (status === 401 || (status === 403 && text.includes('authentication'))) {
     return { type: 'auth', fatal: true, retryAfterSec: 0,
       message: 'API key invalid or revoked.' };
   }
