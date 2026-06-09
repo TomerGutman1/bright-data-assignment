@@ -4,7 +4,7 @@
 
 | Path | What |
 |------|------|
-| `/part-1-agent/` | TypeScript CLI agent: live benchmark comparing raw HTTP vs Bright Data MCP tools on 3 bot-protected sites |
+| `/part-1-agent/` | TypeScript CLI agent: live stress test of raw HTTP vs Firecrawl vs Bright Data MCP on bot-protected sites — reports results straight, including where Bright Data loses or is slow |
 | `/part-2-competitor-memo.md` | Firecrawl competitive analysis + 90-day response plan for leadership |
 
 ## Part 1 — Quick Start
@@ -22,6 +22,6 @@ npm run demo
 
 ## Why I Built What I Built
 
-The stress test exists because the most effective GTM artifact is one that makes the product's value undeniable rather than simply demonstrating that it works. Every other demo shows Bright Data *can* scrape a site. This one shows *why you need it* — by running the baseline comparison in the same execution, with timestamps, so the result is falsifiable rather than anecdotal. A reviewer who is skeptical can clone the repo and check the timestamps themselves.
+I built a **stress test**, not a demo reel. A demo that only shows the product winning teaches a buyer nothing they can trust. This runs raw HTTP, Firecrawl, and Bright Data against the same URLs in the same execution, with timestamps, and reports the results straight — including the cases where Bright Data is slower than the alternatives or fails outright, and where a cheaper tool is the better call. A skeptical reviewer can clone the repo and check the timestamps themselves. The honesty is the point: it makes the *real* tradeoffs legible (success rate vs latency vs cost), which is what an actual buyer needs to make a decision.
 
-The competitive memo targets Firecrawl specifically because it's the only competitor that competes in the exact decision moment that matters: when a developer opens a new AI agent project and decides which web access tool to put in their `requirements.txt`. That decision happens before the quality comparison. The 90-day bet addresses distribution, not quality — because quality isn't the problem.
+The competitive memo targets Firecrawl specifically because it competes in the exact decision moment that matters: when a developer opens a new AI agent project and decides which web access tool to put in their `requirements.txt`. That decision happens before any quality comparison. The 90-day bet addresses distribution, not quality — because quality isn't where the gap is.

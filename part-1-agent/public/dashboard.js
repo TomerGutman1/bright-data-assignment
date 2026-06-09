@@ -148,6 +148,8 @@ function updateScores() {
   const fcSide = document.querySelector('.score-side.fc');
   const bdSide = document.querySelector('.score-side.bd');
 
+  // Neutral scoreboard — each method shown in its own brand color when it has wins.
+  // No "winner" highlighting, no celebration: this is a stress test, not a pitch.
   if (rawEl) { rawEl.textContent = `${rawWins}/${totalTargets}`; rawEl.className = 'score-num' + (rawWins > 0 ? ' has-wins' : ''); }
 
   if (fcEl) {
@@ -158,13 +160,8 @@ function updateScores() {
       fcEl.className = 'score-num' + (fcWins > 0 ? ' has-wins' : '');
     }
   }
-  if (fcSide) fcSide.classList.toggle('winning', firecrawlConfigured && fcWins > rawWins);
 
   if (bdEl) { bdEl.textContent = `${bdWins}/${totalTargets}`; bdEl.className = 'score-num' + (bdWins > 0 ? ' has-wins' : ''); }
-  if (bdSide) {
-    bdSide.classList.toggle('winning', bdWins > rawWins);
-    if (bdWins === totalTargets && totalTargets > 0) bdSide.classList.add('all-won');
-  }
 }
 
 // ─── Degraded-mode banner (Claude API exhausted) ──────────────────────────────
@@ -674,7 +671,7 @@ function handleEvent(e) {
       const cells = [
         { label: 'Total Cost', val: fmtCost(e.totalCostUsd), cls: 'cost-total',
           tipTitle: 'Total API Cost',
-          tip: `Target extraction: ${fmtCost(targetCostSum)} · GTM synthesis (Haiku): ${fmtCost(synthesisCost)}. Computed from Anthropic published rates: Sonnet $3/$15 per MTok in/out, cache reads at $0.30/MTok.` },
+          tip: `Claude orchestration only (excludes Bright Data bandwidth). Target extraction: ${fmtCost(targetCostSum)} · verdict (Haiku): ${fmtCost(synthesisCost)}. Anthropic rates: Sonnet $3/$15 per MTok in/out, cache reads $0.30/MTok.` },
         { label: 'Input Tokens', val: fmt(e.totalInputTokens), cls: '',
           tipTitle: 'Total Input Tokens',
           tip: 'All tokens sent to Claude across every API call. History pruning stubs old tool results and reasoning to keep this low on iterations 2+.' },

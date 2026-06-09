@@ -1,58 +1,63 @@
 # Bright Data Stress Test
 
-A CLI agent that proves Bright Data's value by running the comparison Bright Data's sales team makes verbally — as reproducible, falsifiable code.
+A CLI agent that **stress-tests** three web-scraping methods — raw HTTP, Firecrawl, and Bright Data MCP — against the same bot-protected URLs, in the same execution, and reports the results straight.
 
-Both methods (raw HTTP and Bright Data MCP) run against the same 3 bot-protected URLs in the same execution. Timestamps prove it. Claude synthesizes a GTM insight from the results.
+This is a benchmark, not a brochure. It is designed to be falsifiable: it reports failures, blocks, and latency as plainly as successes, and it names whichever method actually leads — even when that isn't Bright Data (in the 9-target run, Firecrawl's raw success count beat Bright Data's once Bright Data's agent was degraded). The point is an honest picture of where each method works and where it breaks, not a favorable one.
+
+All methods run against the same URLs in the same run — timestamps prove it. Claude produces an impartial verdict from the results (and a deterministic computed verdict if the Claude key is exhausted).
 
 ## Live Output
 
 Each target runs baseline first, then the MCP agent with live streaming. Claude's reasoning appears in real-time — no frozen terminal.
 
 ```
-[target 1/3] LinkedIn Company Page
-  [baseline] BLOCKED in 892ms
-  [brightdata] Running MCP agent (claude-sonnet-4-6 + streaming)...
-  [tool] scraping_browser_navigate → https://www.linkedin.com/company/anthropic
-  [ok] scraping_browser_navigate → 1,204 chars in 9,341ms
-  [tool] scraping_browser_snapshot
-  [ok] scraping_browser_snapshot → 4,872 chars in 2,105ms
-  [brightdata] SUCCESS in 11,897ms
+[target 3/3] G2 Software Reviews  (SaaS Reviews)
+  [baseline + firecrawl] running in parallel...
+  [baseline] BLOCKED in 62ms
+  [firecrawl] BLOCKED in 6104ms
+  [brightdata] agent (claude-sonnet-4-6)...
+  [tool] scrape_as_markdown → https://www.g2.com/products/slack/reviews
+  [ok] scrape_as_markdown → 24051 chars in 43916ms
+  [brightdata] SUCCESS in 51881ms
 
-┌──────────────────────────────────────────────────────────────────────────┐
-│ Target #1: LinkedIn Company Page                                         │
-│ URL: https://www.linkedin.com/company/anthropic                          │
-├──────────────────────┬──────────────────────┬────────────────────────────┤
-│                      │ Raw HTTP             │ Bright Data MCP            │
-├──────────────────────┼──────────────────────┼────────────────────────────┤
-│ HTTP Status          │ 999 (BLOCKED)        │ 200 (real content)         │
-│ Data extracted       │ NO                   │ YES (3 items)              │
-│ Blocked              │ YES                  │ NO                         │
-│ Render retried       │ n/a                  │ NO                         │
-│ Latency              │ 0.9s                 │ 11.9s                      │
-│ Tools used           │ fetch()              │ navigate + snapshot        │
-│ Started at           │ 14:22:01.123         │ 14:22:02.008               │
-└──────────────────────┴──────────────────────┴────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│ #3 G2 Software Reviews  ·  SaaS Reviews                                 │
+│ URL: https://www.g2.com/products/slack/reviews                          │
+├────────────────────┬────────────────┬────────────────┬────────────────────┤
+│                    │ Raw HTTP       │ Firecrawl      │ Bright Data MCP    │
+├────────────────────┼────────────────┼────────────────┼────────────────────┤
+│ HTTP Status        │ 403 (BLOCKED)  │ BLOCKED        │ 200 (real content) │
+│ Data extracted     │ NO             │ NO             │ YES (5)            │
+│ Latency            │ 0.1s           │ 6.1s           │ 51.9s              │
+│ Cost/call          │ $0.000         │ ~$0.004        │ ~$0.005            │
+│ Tools              │ fetch()        │ firecrawl API  │ scrape_as_markdown │
+└────────────────────┴────────────────┴────────────────┴────────────────────┘
 ```
 
-After all 3 targets, Claude Haiku streams a GTM insight live:
+On G2, both raw HTTP and Firecrawl are blocked and only Bright Data gets through — but it pays 50s+ to do it. On easier targets (Amazon, Booking) Firecrawl matches Bright Data at a fraction of the latency. The table reports both realities.
+
+After all targets, Claude Haiku streams an impartial verdict live (actual core-3 run):
 
 ```
 ══════════════════════════════════════════════════════════════════════════════
   BRIGHT DATA STRESS TEST — FINAL RESULTS
 ══════════════════════════════════════════════════════════════════════════════
 
-  Method           Success Rate   Avg Latency
-  ────────────────────────────────────────────────
-  Raw HTTP         0/3 (0%)          0.9s
-  Bright Data MCP  3/3 (100%)        12.4s
+  Method           Success Rate   Avg Latency   Cost/call
+  ────────────────────────────────────────────────────────
+  Raw HTTP         1/3 (33%)         0.6s          $0.000
+  Firecrawl        2/3 (67%)         2.3s          ~$0.004
+  Bright Data MCP  3/3 (100%)        61.6s         ~$0.005
 
-  GTM Insight (claude-haiku-4-5, live):
-  Based on these results, a developer building a production data pipeline
-  would find raw HTTP completely non-viable for these high-value targets —
-  all three block it outright. Bright Data's MCP tools achieve 100% success
-  on the same sites, justifying the latency trade-off: the alternative isn't
-  "fast scraping" but "no data at all."
+  Stress-Test Verdict (claude-haiku-4-5, live):
+  Based on these results, raw HTTP is fastest but fails on protected targets
+  like G2, making it unreliable for production. Firecrawl is the pragmatic
+  middle ground — sub-second latency and 2/3 success — but it too is blocked
+  on the hardest target. Bright Data reached all 3, but at a 60s+ latency
+  cost that makes it a batch-job tool, not a real-time one.
 ```
+
+The verdict is non-deterministic and impartial — it names the actual leader by the numbers and calls out Bright Data's latency cost. It is not scripted to favor Bright Data.
 
 ## Setup
 

@@ -63,15 +63,32 @@ function printRow(idx: number, target: TargetSite, baseline: BaselineResult, fc:
   console.log(bottom);
 }
 
-// ─── Deterministic fallback insight (no LLM — works even with zero Claude tokens) ─
+// ─── Deterministic fallback verdict (no LLM — works even with zero Claude tokens) ─
+// Neutral: reports the raw numbers and the honest tradeoff, names whichever method
+// actually led, and does NOT advocate for any vendor.
 function fallbackInsight(rows: ComparisonRow[], fcConfigured: boolean): string {
   const n = rows.length;
   const raw = rows.filter(r => r.baseline.dataExtracted).length;
   const fc  = rows.filter(r => r.firecrawl.dataExtracted).length;
   const bd  = rows.filter(r => r.brightData.success).length;
   const pct = (x: number) => `${Math.round((x / n) * 100)}%`;
-  const fcClause = fcConfigured ? ` Firecrawl handled ${fc}/${n} (${pct(fc)}) — better than raw HTTP, but still blocked on the hardest targets.` : '';
-  return `Based on these results, raw HTTP extracted usable data on only ${raw}/${n} targets (${pct(raw)}) — most production-grade sites block it outright.${fcClause} Bright Data succeeded on ${bd}/${n} (${pct(bd)}), making it the most reliable option for a production data pipeline where missing data is more costly than added latency. (Computed summary — Claude synthesis was unavailable for this run.)`;
+  const avg = (sel: (r: ComparisonRow) => number) => {
+    const v = rows.map(sel).filter(x => x > 0);
+    return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length / 1000) : 0;
+  };
+  const rawAvg = avg(r => r.baseline.latencyMs);
+  const bdAvg = avg(r => r.brightData.latencyMs);
+
+  // Name the actual leader by success count — even if it isn't Bright Data
+  const board = [
+    { name: 'Bright Data', score: bd },
+    ...(fcConfigured ? [{ name: 'Firecrawl', score: fc }] : []),
+    { name: 'raw HTTP', score: raw },
+  ].sort((a, b) => b.score - a.score);
+  const leader = board[0];
+
+  const fcClause = fcConfigured ? ` Firecrawl: ${fc}/${n} (${pct(fc)}).` : '';
+  return `Based on these results, raw HTTP extracted usable data on ${raw}/${n} targets (${pct(raw)}).${fcClause} Bright Data: ${bd}/${n} (${pct(bd)}). Highest success in this run: ${leader.name} (${leader.score}/${n}). Tradeoff: raw HTTP averaged ~${rawAvg}s but failed on protected sites; Bright Data averaged ~${bdAvg}s — the higher success comes at a real latency cost, so the right choice depends on whether missing data or slow data hurts more for a given pipeline. (Computed summary — Claude synthesis was unavailable for this run.)`;
 }
 
 // ─── Synthesis ────────────────────────────────────────────────────────────────
@@ -109,7 +126,7 @@ async function synthesize(rows: ComparisonRow[], budget: BudgetTracker, claudeEx
     }
   }
 
-  console.log(`\n  GTM Insight (${claudeExhausted ? 'computed — Claude unavailable' : 'claude-haiku-4-5, live'}):`);
+  console.log(`\n  Stress-Test Verdict (${claudeExhausted ? 'computed — Claude unavailable' : 'claude-haiku-4-5, live'}):`);
   process.stdout.write('  ');
 
   if (claudeExhausted) {
@@ -128,7 +145,7 @@ ${JSON.stringify(summary, null, 2)}
 
 Raw HTTP: ${baselineWins}/${rows.length}  ${fcConfigured ? `Firecrawl: ${fcWins}/${rows.length}  ` : ''}Bright Data: ${bdWins}/${rows.length}
 
-Write a 3-sentence GTM insight starting with "Based on these results..." for a developer choosing a scraping solution for production. ${fcConfigured ? 'Compare all three.' : 'Focus on Raw HTTP vs Bright Data.'} Output plain prose only — no markdown, no headers, no bullets.`;
+You are an impartial benchmark analyst, NOT a salesperson. Write a 3-sentence verdict starting with "Based on these results..." for a developer choosing a scraping tool. Be brutally honest: report failures and weaknesses as plainly as strengths, name the actual leader by the numbers even if it is not Bright Data, and if a faster or cheaper method is the better choice for some use cases, say so. Call out Bright Data's latency cost explicitly. Do not advocate for any vendor. ${fcConfigured ? 'Compare all three.' : 'Compare Raw HTTP and Bright Data.'} Output plain prose only — no markdown, no headers, no bullets.`;
 
     try {
       const anthropic = new Anthropic({ apiKey: ANTHROPIC_API_KEY, defaultHeaders: { 'anthropic-beta': 'prompt-caching-2024-07-31' } });
@@ -144,20 +161,20 @@ Write a 3-sentence GTM insight starting with "Based on these results..." for a d
   }
   process.stdout.write('\n');
 
-  // Business impact
-  console.log(`\n  BUSINESS IMPACT — COST PER DATA POINT`);
+  // Cost accounting — honest about what is and isn't measured
+  console.log(`\n  LLM COST PER EXTRACTED ITEM  (Claude agent only — Bright Data bandwidth billed separately, not measured here)`);
   console.log(`  ${'─'.repeat(TOTAL)}`);
   const successRows = rows.filter(r => r.brightData.success && r.brightData.dataExtracted.length > 0);
   if (successRows.length > 0 && budget.total > 0) {
     const perTarget = budget.total / rows.length;
-    console.log(`\n  Target                       Items    $/item     Projected (10k/day)`);
-    console.log(`  ${'─'.repeat(68)}`);
+    console.log(`\n  Target                       Items    $/item (Claude)`);
+    console.log(`  ${'─'.repeat(50)}`);
     for (const r of successRows) {
       const items = r.brightData.dataExtracted.length;
       const perItem = perTarget / items;
-      console.log(`  ${cell(r.target, 28)} ${String(items).padStart(4)}    $${perItem.toFixed(4).padStart(7)}    $${(perItem * 10_000).toFixed(2)}/day`);
+      console.log(`  ${cell(r.target, 28)} ${String(items).padStart(4)}    $${perItem.toFixed(4)}`);
     }
-    console.log(`\n  Break-even if data feeds one analyst, one price alert, or one sales signal.`);
+    console.log(`\n  Note: this is only the Claude orchestration cost. It excludes Bright Data's per-request / bandwidth charges, which dominate real cost at scale.`);
   } else if (successRows.length > 0) {
     // Bright Data succeeded but no Claude cost was recorded (direct/fallback mode)
     console.log(`\n  (Cost-per-item unavailable — Bright Data ran in direct mode, no Claude tokens billed.)`);
