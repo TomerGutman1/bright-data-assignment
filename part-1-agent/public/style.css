@@ -90,7 +90,7 @@ body {
 .tooltip-body {
   font-size: 12px;
   line-height: 1.55;
-  color: var(--text-muted);
+  color: #c8d2e4; /* brighter than --text-muted: ~10:1 on the tooltip bg (AAA, crisp on video) */
   background: #111827;
   border: 1px solid var(--border-hi);
   border-radius: var(--radius-sm);
