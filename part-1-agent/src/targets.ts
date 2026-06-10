@@ -1,4 +1,4 @@
-import { TARGET_SET } from './config.js';
+import { TARGET_SET, TARGET_LIMIT } from './config.js';
 import type { TargetSite } from './tools.js';
 
 // ─── Data-signal helpers ──────────────────────────────────────────────────────
@@ -94,5 +94,9 @@ export const TARGETS_EXTRA: TargetSite[] = [
 // Selected set: 'core' = 3 fast targets, anything else (default) = the full 10
 // across verticals. 10 targets ≈ $0.50 in Claude cost; the MAX_USD cap ($1)
 // aborts gracefully before overspend.
-export const TARGETS: TargetSite[] =
+const SELECTED: TargetSite[] =
   TARGET_SET === 'core' ? TARGETS_CORE : [...TARGETS_CORE, ...TARGETS_EXTRA];
+
+// TARGET_LIMIT (e.g. 8) caps the count for a shorter run; 0 = all.
+export const TARGETS: TargetSite[] =
+  TARGET_LIMIT > 0 ? SELECTED.slice(0, TARGET_LIMIT) : SELECTED;

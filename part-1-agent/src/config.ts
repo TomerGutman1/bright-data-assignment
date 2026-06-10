@@ -35,3 +35,5 @@ export const TARGET_SET = (process.env.TARGET_SET ?? 'full').toLowerCase();
 // Above the safe ceiling, concurrent agents collide on the limit and targets
 // fail with 429s (false failures, not real blocks).
 export const CONCURRENCY = Math.max(1, parseInt(process.env.CONCURRENCY ?? '2', 10));
+// Optional cap on number of targets (0 = all). e.g. TARGET_LIMIT=8 for a shorter run.
+export const TARGET_LIMIT = Math.max(0, parseInt(process.env.TARGET_LIMIT ?? '0', 10));
