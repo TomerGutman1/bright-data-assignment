@@ -11,6 +11,11 @@ let runStartMs = null;
 let elapsedTimer = null;
 let firecrawlConfigured = null; // null = unknown, true/false set on first firecrawl:done
 
+// ─── Decision Narrator state ────────────────────────────────────────────────
+let narratorOn = (localStorage.getItem('narratorOn') ?? 'true') === 'true';
+const narrated = new Set();        // dedupe keys — each decision fires once
+const llmCountByTarget = {};       // count llm:usage per target (for pruning callout)
+
 // ─── Tool metadata ────────────────────────────────────────────────────────────
 const TOOL_META = {
   scraping_browser_navigate: { short: 'navigate',  cls: 'navigate', tip: 'Opens a real Chromium browser at the target URL through Bright Data\'s residential IP pool. Solves CAPTCHAs and bypasses fingerprinting before returning.' },
@@ -181,6 +186,92 @@ function showDegradedBanner() {
     banner.textContent = '⚠ Claude API exhausted — falling back to direct Bright Data tool calls (no agent). The comparison continues; the insight is computed, not LLM-generated.';
     document.querySelector('main').prepend(banner);
   }
+}
+
+// ─── Decision Narrator ─────────────────────────────────────────────────────────
+// Timed callouts that explain each engineering decision at the moment it happens.
+// Pure presentation — driven by events already flowing. Each key fires once.
+const narrQueue = [];
+let narrTimer = null;
+
+function narrate(key, title, body) {
+  if (!narratorOn || narrated.has(key)) return;
+  narrated.add(key);
+  narrQueue.push({ title, body });
+  pumpNarrator();
+}
+
+// Show one card at a time with a min gap, so a replay/burst plays back watchably.
+// In a live run, decisions are seconds apart, so this is effectively instant.
+function pumpNarrator() {
+  if (narrTimer) return;
+  const step = () => {
+    const item = narrQueue.shift();
+    if (!item) { narrTimer = null; return; }
+    renderNarrCard(item.title, item.body);
+    narrTimer = setTimeout(step, 1400);
+  };
+  step();
+}
+
+function renderNarrCard(title, body) {
+  const host = document.getElementById('narrator');
+  if (!host) return;
+  const card = document.createElement('div');
+  card.className = 'narr-card';
+  const head = document.createElement('div'); head.className = 'narr-head';
+  const bulb = document.createElement('span'); bulb.className = 'narr-bulb'; bulb.textContent = '💡';
+  const tag = document.createElement('span'); tag.className = 'narr-tag'; tag.textContent = 'Why this works';
+  head.appendChild(bulb); head.appendChild(tag);
+  const t = document.createElement('div'); t.className = 'narr-title'; t.textContent = title;
+  const b = document.createElement('div'); b.className = 'narr-body'; b.textContent = body;
+  card.appendChild(head); card.appendChild(t); card.appendChild(b);
+  host.appendChild(card);
+
+  while (host.children.length > 4) host.removeChild(host.firstChild);
+
+  requestAnimationFrame(() => card.classList.add('show'));
+  setTimeout(() => {
+    card.classList.add('hide');
+    setTimeout(() => card.remove(), 350);
+  }, 8000);
+}
+
+function resetNarrator() {
+  narrated.clear();
+  narrQueue.length = 0;
+  if (narrTimer) { clearTimeout(narrTimer); narrTimer = null; }
+  for (const k in llmCountByTarget) delete llmCountByTarget[k];
+  const host = document.getElementById('narrator');
+  if (host) host.innerHTML = '';
+}
+
+// Fires when BOTH raw HTTP and Firecrawl are blocked on the same target — the
+// moment that justifies enterprise infrastructure. Once per run (first such target).
+function maybeNarrateBothBlocked(index) {
+  const t = targets[index];
+  if (!t || t.rawBlocked == null || t.fcBlocked == null) return;
+  if (t.rawBlocked && t.fcBlocked) {
+    narrate('bothblocked', 'Both raw HTTP and Firecrawl are blocked here',
+      `${t.name} defeats a free fetch AND a paid scraping API. This is the case that justifies residential-IP + real-browser infrastructure — watch the Bright Data column.`);
+  }
+}
+
+function initDecisionToggle() {
+  const btn = document.getElementById('decisions-toggle');
+  const state = document.getElementById('dt-state');
+  if (!btn) return;
+  const sync = () => {
+    btn.classList.toggle('on', narratorOn);
+    if (state) state.textContent = narratorOn ? 'ON' : 'OFF';
+  };
+  sync();
+  btn.addEventListener('click', () => {
+    narratorOn = !narratorOn;
+    localStorage.setItem('narratorOn', String(narratorOn));
+    sync();
+    if (!narratorOn) document.getElementById('narrator').innerHTML = '';
+  });
 }
 
 // ─── Animated counter ─────────────────────────────────────────────────────────
@@ -429,6 +520,7 @@ function handleEvent(e) {
 
     case 'run:start': {
       totalTargets = e.targets.length;
+      resetNarrator(); // fresh narration per run, regardless of any replayed buffer
       startElapsed();
       const statusEl = document.getElementById('run-status');
       if (statusEl) { statusEl.textContent = 'Running'; statusEl.style.color = 'var(--accent)'; }
@@ -438,6 +530,8 @@ function handleEvent(e) {
         document.getElementById('score-raw').textContent = `0/${totalTargets}`;
         document.getElementById('score-bd').textContent  = `0/${totalTargets}`;
       }
+      narrate('falsifiable', 'A stress test, not a highlight reel',
+        'All three methods hit the same URLs in the same run — timestamps make it falsifiable. The goal is an honest picture, not a favorable one.');
       break;
     }
 
@@ -446,6 +540,8 @@ function handleEvent(e) {
       if (emptyState) emptyState.remove();
       initTarget(e.index, e.name, e.url, e.category);
       setPill(e.index, 'running');
+      narrate('parallel', 'Raw HTTP + Firecrawl run in parallel',
+        'Both are fast network calls with no shared state, so they fire concurrently — the baselines add zero wall-clock to the run.');
       break;
     }
 
@@ -453,7 +549,8 @@ function handleEvent(e) {
       firecrawlConfigured = e.configured;
       const fcEl = document.getElementById(`firecrawl-${e.index}`);
       const t = targets[e.index];
-      if (t) { t.fcSuccess = e.dataExtracted; t.fcLatencyMs = e.latencyMs; }
+      if (t) { t.fcSuccess = e.dataExtracted; t.fcLatencyMs = e.latencyMs; t.fcBlocked = e.blocked; }
+      maybeNarrateBothBlocked(e.index);
       if (fcEl) {
         fcEl.innerHTML = '';
         if (!e.configured) {
@@ -492,7 +589,8 @@ function handleEvent(e) {
       const el = document.getElementById(`baseline-${e.index}`);
       if (!el) break;
       const t = targets[e.index];
-      if (t) { t.rawSuccess = e.dataExtracted; t.rawLatencyMs = e.latencyMs; }
+      if (t) { t.rawSuccess = e.dataExtracted; t.rawLatencyMs = e.latencyMs; t.rawBlocked = e.blocked; }
+      maybeNarrateBothBlocked(e.index);
 
       const statusTip = e.blocked
         ? 'The server returned a hard block. This is a bot-detection response — increasing retries or changing headers won\'t help without proxy rotation and browser-level fingerprinting.'
@@ -535,6 +633,14 @@ function handleEvent(e) {
       const entryId = `tl-${e.index}-${e.toolName}-${Date.now()}`;
       targets[e.index].toolCalls[e.toolName + '_latest'] = entryId;
       addTimelineEntry(e.index, e.toolName, e.displayUrl, entryId);
+      if (e.toolName === 'scrape_as_markdown') {
+        narrate('cheap-first', 'Cheapest tool first',
+          'The agent tries scrape_as_markdown before spinning up a browser — faster and cheaper. It only escalates to a full Chromium session if this gets blocked.');
+      }
+      if (e.toolName === 'scraping_browser_navigate') {
+        narrate('escalate', 'Escalating to a real browser',
+          'Markdown wasn\'t enough, so the agent opened a real Chromium session routed through residential IPs — automatic CAPTCHA solving and fingerprint evasion.');
+      }
       break;
     }
 
@@ -542,12 +648,20 @@ function handleEvent(e) {
       const t = targets[e.index];
       const entryId = t && t.toolCalls[e.toolName + '_latest'];
       if (entryId) updateTimelineEntry(entryId, e.toolName, e.status, e.chars, e.durationMs);
+      if (e.status === 'timeout' || e.status === 'error') {
+        narrate('typed-failure', 'Failure handled, not crashed',
+          'Every MCP call returns a typed result, never throws. A timeout or error is recorded and the run continues to the next step — no unhandled exceptions.');
+      }
       break;
     }
 
     case 'agent:text': {
-      // Detect fallback/direct mode and surface a prominent banner
-      if (e.text.includes('Claude API unavailable')) showDegradedBanner();
+      // Detect fallback/direct mode and surface a prominent banner + callout
+      if (e.text.includes('Claude API unavailable')) {
+        showDegradedBanner();
+        narrate('resilience', 'Claude ran out — and the run survived',
+          'The Claude key hit its cap mid-run. Instead of crashing, the agent fell back to direct Bright Data calls and a computed verdict. Max value delivered, no exception.');
+      }
       const t = targets[e.index];
       if (!t) break;
       t.reasoning += e.text;
@@ -568,6 +682,18 @@ function handleEvent(e) {
         updateTokenStats(e.index);
       }
       updateBudget(e.cumulativeCostUsd, maxUsd);
+
+      if (e.index >= 0) {
+        if (e.cacheReadTokens > 0) {
+          narrate('cache-hit', 'Prompt cache hit',
+            'The system prompt and tool schemas are cached, so iterations 2+ reuse them at ~1/10th the input-token cost instead of re-sending them every turn.');
+        }
+        llmCountByTarget[e.index] = (llmCountByTarget[e.index] || 0) + 1;
+        if (llmCountByTarget[e.index] >= 3) {
+          narrate('pruning', 'History pruning is active',
+            'On longer loops, old tool results and reasoning are stubbed before re-sending — so token cost stays flat instead of ballooning with each iteration.');
+        }
+      }
       break;
     }
 
@@ -626,6 +752,8 @@ function handleEvent(e) {
     }
 
     case 'synthesis:text': {
+      narrate('haiku', 'Verdict runs on Haiku, not Sonnet',
+        'A 3-sentence summary doesn\'t need Sonnet\'s reasoning, so it\'s routed to Haiku — ~3× cheaper. Spend the capable model only where it earns its cost.');
       const card = document.getElementById('synthesis-card');
       card.style.display = 'block';
       const body = document.getElementById('synthesis-text');
@@ -695,6 +823,8 @@ function handleEvent(e) {
         grid.appendChild(cell);
       });
 
+      narrate('read-straight', 'Read it straight',
+        'No method wins on all three axes — success, latency, and cost are a triangle. The honest takeaway is which tradeoff fits which job, not which logo to cheer.');
       break;
     }
   }
@@ -722,4 +852,5 @@ function connect() {
   };
 }
 
+initDecisionToggle();
 connect();

@@ -34,6 +34,11 @@
         </div>
 
         <div class="header-meta">
+          <button class="decisions-toggle on" id="decisions-toggle"
+                  data-tip-title="Decision Narrator"
+                  data-tip="Auto-pops a one-line explanation of each engineering decision at the moment it happens — cheap-tool-first routing, prompt caching, history pruning, graceful failure, cost-routing. Click to toggle. Built for the walkthrough so the reasoning is visible without hovering.">
+            <span class="dt-bulb">💡</span> Decisions <span class="dt-state" id="dt-state">ON</span>
+          </button>
           <div class="hmeta-item"
                data-tip-title="Run Status"
                data-tip="Current state of the benchmark run. Connects to the agent process via Server-Sent Events — updates in real time without polling.">
@@ -137,6 +142,9 @@
 
     </main>
   </div>
+
+  <!-- Decision Narrator — timed callouts explaining each engineering decision -->
+  <div id="narrator" aria-live="polite"></div>
 
   <script src="/dashboard.js"></script>
 </body>
