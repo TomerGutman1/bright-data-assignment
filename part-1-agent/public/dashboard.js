@@ -234,7 +234,7 @@ function renderNarrCard(title, body) {
   setTimeout(() => {
     card.classList.add('hide');
     setTimeout(() => card.remove(), 350);
-  }, 8000);
+  }, 11000);
 }
 
 function resetNarrator() {
@@ -272,6 +272,77 @@ function initDecisionToggle() {
     sync();
     if (!narratorOn) document.getElementById('narrator').innerHTML = '';
   });
+}
+
+// ─── Final comparison matrix (visual, on run:done) ─────────────────────────────
+function renderFinalComparison(e) {
+  const sec = document.getElementById('final-compare');
+  if (!sec) return;
+  sec.style.display = 'block';
+  const N = e.totalTargets;
+  const fcOn = firecrawlConfigured !== false;
+
+  // Success-rate bars — each method in its own brand color, no "winner" framing
+  const methods = [
+    { label: 'Raw HTTP',    score: e.scoreRaw,       color: 'var(--text-muted)' },
+    ...(fcOn ? [{ label: 'Firecrawl', score: e.scoreFirecrawl, color: 'var(--firecrawl)' }] : []),
+    { label: 'Bright Data', score: e.scoreBd,        color: 'var(--accent)' },
+  ];
+  const bars = document.getElementById('compare-bars');
+  bars.innerHTML = '';
+  methods.forEach(m => {
+    const pct = N ? Math.round((m.score / N) * 100) : 0;
+    const row = document.createElement('div'); row.className = 'cmp-bar-row';
+    const lab = document.createElement('span'); lab.className = 'cmp-bar-label'; lab.textContent = m.label;
+    const track = document.createElement('div'); track.className = 'cmp-bar-track';
+    const fill = document.createElement('div'); fill.className = 'cmp-bar-fill'; fill.style.width = '0%'; fill.style.background = m.color;
+    const val = document.createElement('span'); val.className = 'cmp-bar-val'; val.textContent = `${m.score}/${N} · ${pct}%`;
+    track.appendChild(fill); row.appendChild(lab); row.appendChild(track); row.appendChild(val);
+    bars.appendChild(row);
+    requestAnimationFrame(() => { fill.style.width = pct + '%'; });
+  });
+
+  // Matrix: every target × every method
+  const avg = sel => { const v = targets.map(sel).filter(x => x > 0); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : 0; };
+  const table = document.getElementById('compare-matrix');
+  table.innerHTML = '';
+
+  const thead = document.createElement('thead'); const hr = document.createElement('tr');
+  ['Target', 'Raw HTTP', ...(fcOn ? ['Firecrawl'] : []), 'Bright Data'].forEach((h, i) => {
+    const th = document.createElement('th'); th.textContent = h; if (i === 0) th.className = 'cmp-target-h'; hr.appendChild(th);
+  });
+  thead.appendChild(hr); table.appendChild(thead);
+
+  const cell = (ok, ms) => {
+    const td = document.createElement('td'); td.className = 'cmp-cell ' + (ok ? 'ok' : 'no');
+    const mk = document.createElement('span'); mk.className = 'cmp-mark'; mk.textContent = ok ? '✓' : '✗'; td.appendChild(mk);
+    if (ok && ms != null) { const l = document.createElement('span'); l.className = 'cmp-lat'; l.textContent = fmtMs(ms); td.appendChild(l); }
+    return td;
+  };
+  const tbody = document.createElement('tbody');
+  targets.forEach(t => {
+    if (!t) return;
+    const tr = document.createElement('tr');
+    const nameTd = document.createElement('td'); nameTd.className = 'cmp-target'; nameTd.textContent = t.name; tr.appendChild(nameTd);
+    tr.appendChild(cell(t.rawSuccess, t.rawLatencyMs));
+    if (fcOn) tr.appendChild(cell(t.fcSuccess, t.fcLatencyMs));
+    tr.appendChild(cell(t.bdSuccess, t.bdLatencyMs));
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+
+  const tfoot = document.createElement('tfoot');
+  const frow = (label, vals) => {
+    const tr = document.createElement('tr');
+    const td0 = document.createElement('td'); td0.className = 'cmp-foot-label'; td0.textContent = label; tr.appendChild(td0);
+    vals.forEach(v => { const td = document.createElement('td'); td.className = 'cmp-foot'; td.textContent = v; tr.appendChild(td); });
+    return tr;
+  };
+  const sec2s = ms => ms ? `${(ms / 1000).toFixed(1)}s` : '—';
+  tfoot.appendChild(frow('Success', [`${e.scoreRaw}/${N}`, ...(fcOn ? [`${e.scoreFirecrawl}/${N}`] : []), `${e.scoreBd}/${N}`]));
+  tfoot.appendChild(frow('Avg latency', [sec2s(avg(t => t.rawLatencyMs)), ...(fcOn ? [sec2s(avg(t => t.fcLatencyMs))] : []), sec2s(avg(t => t.bdLatencyMs))]));
+  tfoot.appendChild(frow('Cost / call', ['$0.000', ...(fcOn ? ['~$0.004'] : []), '~$0.005']));
+  table.appendChild(tfoot);
 }
 
 // ─── Animated counter ─────────────────────────────────────────────────────────
@@ -542,6 +613,9 @@ function handleEvent(e) {
       setPill(e.index, 'running');
       narrate('parallel', 'Raw HTTP + Firecrawl run in parallel',
         'Both are fast network calls with no shared state, so they fire concurrently — the baselines add zero wall-clock to the run.');
+      // Play-by-play: announce each target as it starts (one card per target)
+      narrate(`probe:${e.index}`, `▶ Target ${e.index + 1}/${totalTargets}: ${e.name}`,
+        `${e.category}. Three methods race for the same page — watch which can get in, how fast, and at what cost.`);
       break;
     }
 
@@ -748,6 +822,22 @@ function handleEvent(e) {
         outcomeEl.appendChild(icon);
         outcomeEl.appendChild(text);
       }
+
+      // Play-by-play result card — the honest per-target scoreline across all 3 methods
+      if (t) {
+        const mark = ok => ok ? '✓' : '✗';
+        const raw = mark(t.rawSuccess);
+        const fc = firecrawlConfigured === false ? '—' : mark(t.fcSuccess);
+        const bd = mark(e.success);
+        const fastest = [
+          { n: 'raw HTTP', ok: t.rawSuccess, ms: t.rawLatencyMs },
+          { n: 'Firecrawl', ok: t.fcSuccess, ms: t.fcLatencyMs },
+          { n: 'Bright Data', ok: e.success, ms: e.latencyMs },
+        ].filter(m => m.ok && m.ms != null).sort((a, b) => a.ms - b.ms)[0];
+        const tail = fastest ? ` Fastest that got in: ${fastest.n} (${fmtMs(fastest.ms)}).` : ' Nothing got clean data here.';
+        narrate(`result:${e.index}`, `${t.name} — raw ${raw} · Firecrawl ${fc} · Bright Data ${bd}`,
+          `Same URL, same run.${tail}`);
+      }
       break;
     }
 
@@ -783,6 +873,7 @@ function handleEvent(e) {
       if (firecrawlConfigured) document.getElementById('score-fc').textContent = `${e.scoreFirecrawl}/${e.totalTargets}`;
       document.getElementById('score-bd').textContent  = `${e.scoreBd}/${e.totalTargets}`;
       updateScores();
+      renderFinalComparison(e);
 
       const cursor = document.querySelector('.synthesis-cursor');
       if (cursor) cursor.className = 'synthesis-cursor done';

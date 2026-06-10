@@ -82,8 +82,17 @@ export const TARGETS_EXTRA: TargetSite[] = [
     task: 'Navigate to https://www.crunchbase.com/organization/openai and extract: company description, funding total, founding year, and headquarters. Return after 1-2 tool calls.',
     hasData: t => has(t, 'funding', 'founded', 'headquarters', 'investors'),
   },
+  {
+    name: 'Indeed Job Search', category: 'Job Listings',
+    url: 'https://www.indeed.com/jobs?q=software+engineer&l=Remote',
+    expectedBlock: 'cloudflare',
+    task: 'Navigate to https://www.indeed.com/jobs?q=software+engineer&l=Remote and extract at least 2 job listings with title, company, and (if shown) salary. Return after 1-2 tool calls.',
+    hasData: t => has(t, 'apply', 'hiring') && has(t, 'job', 'engineer', 'full-time', 'salary'),
+  },
 ];
 
-// Selected set: 'full' = all 9, anything else = core 3 (default).
+// Selected set: 'core' = 3 fast targets, anything else (default) = the full 10
+// across verticals. 10 targets ≈ $0.50 in Claude cost; the MAX_USD cap ($1)
+// aborts gracefully before overspend.
 export const TARGETS: TargetSite[] =
-  TARGET_SET === 'full' ? [...TARGETS_CORE, ...TARGETS_EXTRA] : TARGETS_CORE;
+  TARGET_SET === 'core' ? TARGETS_CORE : [...TARGETS_CORE, ...TARGETS_EXTRA];
