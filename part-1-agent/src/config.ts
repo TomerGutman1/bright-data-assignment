@@ -30,3 +30,8 @@ export const FIRECRAWL_API_KEY = process.env.FIRECRAWL_API_KEY ?? '';
 // Default = full 10-target set across verticals (statistical). 'core' = 3 fast
 // targets for a quick/cheap run. Budget is capped by MAX_USD either way.
 export const TARGET_SET = (process.env.TARGET_SET ?? 'full').toLowerCase();
+// How many targets run at once. The real ceiling is the Anthropic rate limit on
+// your key (tier 1 ≈ 30k input tokens/min → ~2-3 safe; tier 2 ≈ 450k → 8-10 fine).
+// Above the safe ceiling, concurrent agents collide on the limit and targets
+// fail with 429s (false failures, not real blocks).
+export const CONCURRENCY = Math.max(1, parseInt(process.env.CONCURRENCY ?? '2', 10));

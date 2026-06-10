@@ -5,7 +5,7 @@ import { runBaseline } from './baseline.js';
 import { runFirecrawl } from './firecrawl.js';
 import { runBrightDataAgent } from './agent.js';
 import { runBrightDataDirect } from './direct.js';
-import { ANTHROPIC_API_KEY, MAX_USD, PORT, FIRECRAWL_API_KEY, TARGET_SET } from './config.js';
+import { ANTHROPIC_API_KEY, MAX_USD, PORT, FIRECRAWL_API_KEY, TARGET_SET, CONCURRENCY } from './config.js';
 import { startServer } from './server.js';
 import { BudgetTracker } from './budget.js';
 import { newRunState } from './errors.js';
@@ -272,10 +272,8 @@ async function main(): Promise<void> {
     };
   };
 
-  // Run targets CONCURRENCY at a time — halves wall-clock vs sequential.
-  // Bright Data's browser zone and the MCP client both handle concurrent calls;
-  // the budget guard still aborts cleanly (worst case one in-flight batch past cap).
-  const CONCURRENCY = 2;
+  // Run targets CONCURRENCY at a time (env-configurable). Real ceiling is the
+  // Anthropic rate limit on the key, not the code — see config.ts.
   for (let i = 0; i < TARGETS.length; i += CONCURRENCY) {
     const batch = TARGETS.slice(i, i + CONCURRENCY).map((t, j) => runTarget(t, i + j));
     const done = await Promise.all(batch);
