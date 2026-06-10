@@ -241,7 +241,7 @@ export async function runBrightDataAgent(
   const MAX_RENDER_RETRIES = 3;
   // Per-target time budget: each method gets up to this long. A flaky/slow target
   // is reported as a timeout rather than allowed to hang the whole run for minutes.
-  const MAX_TARGET_MS = 120_000;
+  const MAX_TARGET_MS = 180_000;
   const deadline = t0 + MAX_TARGET_MS;
 
   const cachedTools = buildCachedTools(mcpTools);

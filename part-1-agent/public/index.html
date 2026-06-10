@@ -109,9 +109,10 @@
       <!-- ── Target cards ── -->
       <div id="targets">
         <div class="empty-state" id="empty-state">
-          <div class="empty-dot"></div>
-          <span>Waiting for run to start…</span>
-          <span class="empty-sub">The agent will appear here once <code>npm run demo</code> begins.</span>
+          <div class="empty-dot" id="empty-dot"></div>
+          <span id="empty-text">Starting MCP server &amp; warming up the browser zone…</span>
+          <button class="start-btn" id="start-btn" style="display:none">▶ Start run</button>
+          <span class="empty-sub" id="empty-sub">This takes ~10–15s on a cold start.</span>
         </div>
       </div>
 
@@ -159,6 +160,18 @@
 
   <!-- Decision Narrator — timed callouts explaining each engineering decision -->
   <div id="narrator" aria-live="polite"></div>
+
+  <!-- Timeline panel — every decision insight, collected; closed by default, open after the run -->
+  <button id="timeline-handle" class="timeline-handle" aria-label="Open decision timeline">
+    <span class="th-icon">▤</span> Timeline <span class="tp-count" id="tp-count">0</span>
+  </button>
+  <aside id="timeline-panel" class="timeline-panel" aria-hidden="true">
+    <div class="tp-header">
+      <span class="tp-title">💡 Decision Timeline</span>
+      <button id="tp-close" class="tp-close" aria-label="Close">×</button>
+    </div>
+    <div class="tp-list" id="tp-list"></div>
+  </aside>
 
   <script src="/dashboard.js"></script>
 </body>

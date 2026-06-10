@@ -32,9 +32,27 @@ bus.onRun(event => {
 
 let sigintRegistered = false;
 
+// Start-signal: resolved when the dashboard's ▶ Start button POSTs /start.
+let startResolve: (() => void) | null = null;
+let alreadyStarted = false;
+export function waitForStartSignal(): Promise<void> {
+  return new Promise(resolve => {
+    if (alreadyStarted) return resolve();
+    startResolve = resolve;
+  });
+}
+
 export function startServer(): void {
   const server = createServer((req, res) => {
     const url = req.url ?? '/';
+
+    if (url === '/start' && req.method === 'POST') {
+      alreadyStarted = true;
+      if (startResolve) { startResolve(); startResolve = null; }
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('ok');
+      return;
+    }
 
     if (url === '/events') {
       res.writeHead(200, {

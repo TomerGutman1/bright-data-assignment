@@ -195,10 +195,51 @@ const narrQueue = [];
 let narrTimer = null;
 
 function narrate(key, title, body) {
-  if (!narratorOn || narrated.has(key)) return;
+  if (narrated.has(key)) return;
   narrated.add(key);
+  addToTimeline(title, body);          // always collect into the openable panel
+  if (!narratorOn) return;             // popups are optional; the panel always logs
   narrQueue.push({ title, body });
   pumpNarrator();
+}
+
+// ─── Timeline panel — persistent log of every decision insight ──────────────────
+let timelineCount = 0;
+function addToTimeline(title, body) {
+  const list = document.getElementById('tp-list');
+  if (!list) return;
+  const empty = list.querySelector('.tp-empty');
+  if (empty) empty.remove();
+  timelineCount++;
+  const e = document.createElement('div'); e.className = 'tp-entry';
+  const num = document.createElement('div'); num.className = 'tpe-num'; num.textContent = `#${String(timelineCount).padStart(2, '0')} · ${nowTime()}`;
+  const t = document.createElement('div'); t.className = 'tpe-title'; t.textContent = title;
+  const b = document.createElement('div'); b.className = 'tpe-body'; b.textContent = body;
+  e.appendChild(num); e.appendChild(t); e.appendChild(b);
+  list.appendChild(e);
+  const badge = document.getElementById('tp-count');
+  if (badge) badge.textContent = String(timelineCount);
+}
+
+function setTimelinePanel(open) {
+  const panel = document.getElementById('timeline-panel');
+  const handle = document.getElementById('timeline-handle');
+  if (!panel) return;
+  panel.classList.toggle('open', open);
+  panel.setAttribute('aria-hidden', String(!open));
+  if (handle) handle.classList.toggle('hidden', open);
+}
+
+function initTimelinePanel() {
+  const handle = document.getElementById('timeline-handle');
+  const close = document.getElementById('tp-close');
+  if (handle) handle.addEventListener('click', () => setTimelinePanel(true));
+  if (close) close.addEventListener('click', () => setTimelinePanel(false));
+  const list = document.getElementById('tp-list');
+  if (list && !list.children.length) {
+    const e = document.createElement('div'); e.className = 'tp-empty'; e.textContent = 'Insights will collect here as the run proceeds. Open this after the run to walk through them.';
+    list.appendChild(e);
+  }
 }
 
 // Show one card at a time with a min gap, so a replay/burst plays back watchably.
@@ -256,6 +297,12 @@ function resetNarrator() {
   for (const k in llmCountByTarget) delete llmCountByTarget[k];
   const host = document.getElementById('narrator');
   if (host) host.innerHTML = '';
+  // Clear the timeline panel for a fresh run
+  timelineCount = 0;
+  const list = document.getElementById('tp-list');
+  if (list) list.innerHTML = '';
+  const badge = document.getElementById('tp-count');
+  if (badge) badge.textContent = '0';
 }
 
 // Fires when BOTH raw HTTP and Firecrawl are blocked on the same target — the
@@ -632,6 +679,21 @@ function updateTokenStats(index) {
 function handleEvent(e) {
   switch (e.type) {
 
+    case 'run:ready': {
+      // Server warmed up — show the ▶ Start button so the recording can begin on cue
+      const dot = document.getElementById('empty-dot');
+      const text = document.getElementById('empty-text');
+      const sub = document.getElementById('empty-sub');
+      const btn = document.getElementById('start-btn');
+      if (text) text.textContent = 'Ready.';
+      if (sub) sub.textContent = 'Start your recording, then press Start.';
+      if (dot) dot.style.animation = 'none';
+      if (btn) btn.style.display = 'inline-block';
+      const statusEl = document.getElementById('run-status');
+      if (statusEl) { statusEl.textContent = 'Ready'; statusEl.style.color = 'var(--success)'; }
+      break;
+    }
+
     case 'run:start': {
       totalTargets = e.targets.length;
       resetNarrator(); // fresh narration per run, regardless of any replayed buffer
@@ -986,5 +1048,22 @@ function connect() {
   };
 }
 
+// ▶ Start button — tells the agent process to begin the run (POST /start)
+function initStartButton() {
+  const btn = document.getElementById('start-btn');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    btn.disabled = true;
+    btn.textContent = 'Starting…';
+    const text = document.getElementById('empty-text');
+    if (text) text.textContent = 'Starting the run…';
+    fetch('/start', { method: 'POST' }).catch(() => {
+      btn.disabled = false; btn.textContent = '▶ Start run';
+    });
+  });
+}
+
 initDecisionToggle();
+initTimelinePanel();
+initStartButton();
 connect();

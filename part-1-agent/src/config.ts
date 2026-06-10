@@ -34,6 +34,8 @@ export const TARGET_SET = (process.env.TARGET_SET ?? 'full').toLowerCase();
 // your key (tier 1 ≈ 30k input tokens/min → ~2-3 safe; tier 2 ≈ 450k → 8-10 fine).
 // Above the safe ceiling, concurrent agents collide on the limit and targets
 // fail with 429s (false failures, not real blocks).
-export const CONCURRENCY = Math.max(1, parseInt(process.env.CONCURRENCY ?? '2', 10));
+// Default 1 (sequential): on a tier-1 key, 2 concurrent agents starve each other on
+// the 30k-token/min limit and false-fail targets at the time budget. Override with env.
+export const CONCURRENCY = Math.max(1, parseInt(process.env.CONCURRENCY ?? '1', 10));
 // Optional cap on number of targets (0 = all). e.g. TARGET_LIMIT=8 for a shorter run.
 export const TARGET_LIMIT = Math.max(0, parseInt(process.env.TARGET_LIMIT ?? '0', 10));

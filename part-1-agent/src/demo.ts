@@ -6,7 +6,7 @@ import { runFirecrawl } from './firecrawl.js';
 import { runBrightDataAgent } from './agent.js';
 import { runBrightDataDirect } from './direct.js';
 import { ANTHROPIC_API_KEY, MAX_USD, PORT, FIRECRAWL_API_KEY, TARGET_SET, CONCURRENCY } from './config.js';
-import { startServer } from './server.js';
+import { startServer, waitForStartSignal } from './server.js';
 import { BudgetTracker } from './budget.js';
 import { newRunState } from './errors.js';
 import { emit, bus } from './events.js';
@@ -248,6 +248,16 @@ async function main(): Promise<void> {
   const client = await startMcpServer();
   await warmup(client);
   const tools = await loadTools(client);
+
+  // Ready — wait for the dashboard's ▶ Start button so the recording can begin on cue.
+  // AUTO_START=1 skips the wait (for quick/non-interactive runs). 5-min fallback so it never hangs.
+  emit({ type: 'run:ready' });
+  if (process.env.AUTO_START === '1') {
+    console.log('\n  AUTO_START — beginning immediately.\n');
+  } else {
+    console.log(`\n  ▶ Ready. Press Start in the dashboard (http://localhost:${PORT}) to begin — start your recording first.\n`);
+    await Promise.race([waitForStartSignal(), new Promise(r => setTimeout(r, 900_000))]); // 15-min safety fallback
+  }
 
   emit({ type: 'run:start', targets: TARGETS.map(t => t.name) });
 

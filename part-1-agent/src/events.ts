@@ -1,6 +1,7 @@
 import { EventEmitter } from 'events';
 
 export type RunEvent =
+  | { type: 'run:ready' }
   | { type: 'run:start'; targets: string[] }
   | { type: 'target:start'; index: number; name: string; url: string; category: string }
   | { type: 'baseline:done'; index: number; blocked: boolean; dataExtracted: boolean; latencyMs: number; status: number }
