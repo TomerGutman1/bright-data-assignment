@@ -219,10 +219,14 @@ function renderNarrCard(title, body) {
   if (!host) return;
   const card = document.createElement('div');
   card.className = 'narr-card';
+
   const head = document.createElement('div'); head.className = 'narr-head';
   const bulb = document.createElement('span'); bulb.className = 'narr-bulb'; bulb.textContent = '💡';
   const tag = document.createElement('span'); tag.className = 'narr-tag'; tag.textContent = 'Why this works';
-  head.appendChild(bulb); head.appendChild(tag);
+  const close = document.createElement('button'); close.className = 'narr-close'; close.textContent = '×';
+  close.setAttribute('aria-label', 'Dismiss');
+  head.appendChild(bulb); head.appendChild(tag); head.appendChild(close);
+
   const t = document.createElement('div'); t.className = 'narr-title'; t.textContent = title;
   const b = document.createElement('div'); b.className = 'narr-body'; b.textContent = body;
   card.appendChild(head); card.appendChild(t); card.appendChild(b);
@@ -230,11 +234,19 @@ function renderNarrCard(title, body) {
 
   while (host.children.length > 4) host.removeChild(host.firstChild);
 
-  requestAnimationFrame(() => card.classList.add('show'));
-  setTimeout(() => {
+  // Manual dismiss — click the × or anywhere on the card (clears the auto-timer)
+  const dismiss = () => {
+    if (card._dismissed) return;
+    card._dismissed = true;
+    clearTimeout(card._timer);
     card.classList.add('hide');
     setTimeout(() => card.remove(), 350);
-  }, 11000);
+  };
+  close.addEventListener('click', e => { e.stopPropagation(); dismiss(); });
+  card.addEventListener('click', dismiss);
+
+  requestAnimationFrame(() => card.classList.add('show'));
+  card._timer = setTimeout(dismiss, 11000);
 }
 
 function resetNarrator() {

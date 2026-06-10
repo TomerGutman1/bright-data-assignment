@@ -1061,6 +1061,7 @@ main {
 }
 
 .narr-card {
+  position: relative;
   background: linear-gradient(180deg, #15182a, #10131f);
   border: 1px solid rgba(167, 139, 250, 0.30);
   border-left: 3px solid var(--purple);
@@ -1070,7 +1071,26 @@ main {
   opacity: 0;
   transform: translateX(28px);
   transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: auto;   /* clickable to dismiss, even though the container ignores pointers */
+  cursor: pointer;
 }
+.narr-card:hover { border-color: rgba(167, 139, 250, 0.55); }
+
+.narr-close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: color 0.15s, background 0.15s;
+}
+.narr-close:hover { color: var(--text); background: rgba(255,255,255,0.06); }
 .narr-card.show { opacity: 1; transform: translateX(0); }
 .narr-card.hide { opacity: 0; transform: translateX(28px); }
 

@@ -232,48 +232,48 @@ async function main(): Promise<void> {
 
   const rows: ComparisonRow[] = [];
 
-  for (let i = 0; i < TARGETS.length; i++) {
-    const target = TARGETS[i];
-    console.log(`\n[target ${i + 1}/${TARGETS.length}] ${target.name}  (${target.category})`);
+  // Run the full pipeline for one target (baseline + firecrawl + Bright Data).
+  const runTarget = async (target: TargetSite, i: number): Promise<ComparisonRow> => {
+    console.log(`\n[#${i + 1}/${TARGETS.length}] ${target.name} (${target.category}) — start`);
     emit({ type: 'target:start', index: i, name: target.name, url: target.url, category: target.category });
 
     const baselineStart = new Date().toISOString();
-    console.log(`  [baseline + firecrawl] running in parallel...`);
     const [baseline, firecrawl] = await Promise.all([
       runBaseline(target, i),
       runFirecrawl(target, i),
     ]);
-    console.log(`  [baseline] ${baseline.isBlocked ? 'BLOCKED' : baseline.dataExtracted ? 'data' : 'no data'} in ${baseline.latencyMs}ms`);
-    if (FIRECRAWL_API_KEY) console.log(`  [firecrawl] ${firecrawl.dataExtracted ? 'data' : firecrawl.error?.includes('Blocked') ? 'BLOCKED' : 'no data'} in ${firecrawl.latencyMs}ms`);
 
     let brightData: BrightDataResult;
     if (budget.isExhausted()) {
-      console.log(`  [budget] Cap reached — skipping Bright Data for this target`);
       brightData = emptyBd(target.url, `Budget cap $${budget.max.toFixed(2)} reached — skipped`);
       emitDone(i, brightData);
     } else if (runState.claudeExhausted) {
-      // Claude is gone — fall back to direct Bright Data tool call (no agent)
       brightData = await runBrightDataDirect(target, client, i);
-      console.log(`  [direct] ${brightData.success ? 'SUCCESS' : 'no data'} in ${brightData.latencyMs}ms (no Claude)`);
       emitDone(i, brightData);
     } else {
-      console.log(`  [brightdata] agent (claude-sonnet-4-6)...`);
       brightData = await runBrightDataAgent(target.url, target.task, tools, client, { targetIndex: i, budget, hasData: target.hasData, runState });
-      // If the agent just discovered Claude is exhausted, retry this target in direct mode
       if (!brightData.success && runState.claudeExhausted) {
-        console.log(`  [direct] Claude exhausted — retrying target in direct mode...`);
         brightData = await runBrightDataDirect(target, client, i);
       }
-      console.log(`  [brightdata] ${brightData.success ? 'SUCCESS' : 'FAILED'} in ${brightData.latencyMs}ms`);
       emitDone(i, brightData);
     }
 
-    rows.push({
+    console.log(`[#${i + 1}] ${target.name} — raw ${baseline.dataExtracted ? '✓' : '✗'} · fc ${firecrawl.dataExtracted ? '✓' : '✗'} · BD ${brightData.success ? '✓' : '✗'} (${brightData.latencyMs}ms)`);
+    return {
       target: target.name, category: target.category, url: target.url,
       baseline, firecrawl, brightData,
       timeDeltaMs: new Date(brightData.startedAt).getTime() - new Date(baselineStart).getTime(),
-    });
-    printRow(i, target, baseline, firecrawl, brightData);
+    };
+  };
+
+  // Run targets CONCURRENCY at a time — halves wall-clock vs sequential.
+  // Bright Data's browser zone and the MCP client both handle concurrent calls;
+  // the budget guard still aborts cleanly (worst case one in-flight batch past cap).
+  const CONCURRENCY = 2;
+  for (let i = 0; i < TARGETS.length; i += CONCURRENCY) {
+    const batch = TARGETS.slice(i, i + CONCURRENCY).map((t, j) => runTarget(t, i + j));
+    const done = await Promise.all(batch);
+    done.forEach((row, j) => { rows.push(row); printRow(i + j, TARGETS[i + j], row.baseline, row.firecrawl, row.brightData); });
   }
 
   if (runState.claudeExhausted) {
