@@ -11,14 +11,14 @@
 
 ```bash
 cd part-1-agent
-cp .env.example .env        # Fill in ANTHROPIC_API_KEY and BRIGHTDATA_API_TOKEN
+cp .env.example .env        # add your own Anthropic + Bright Data keys (Firecrawl optional)
 npm install
-npm run demo
+npm run demo                # opens a live dashboard at localhost:3456
 ```
 
 ## Video Walkthrough
 
-[Loom link — to be added after recording]
+▶ **[3-minute Loom walkthrough](https://www.loom.com/share/42e1c9b9ef124ce28f31e4a8ad261369)**
 
 ## Why I Built What I Built
 

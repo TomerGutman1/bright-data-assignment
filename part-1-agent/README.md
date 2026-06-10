@@ -66,11 +66,13 @@ The verdict is non-deterministic and impartial — it names the actual leader by
 ## Setup
 
 ```bash
-git clone https://github.com/tomergutman/bright-data-assignment
+git clone https://github.com/TomerGutman1/bright-data-assignment
 cd bright-data-assignment/part-1-agent
 cp .env.example .env
-# ANTHROPIC_API_KEY is included in the submission email (budget-capped key for review)
-# BRIGHTDATA_API_TOKEN: brightdata.com → Account → API Token
+# Add your own keys (all free tiers work):
+#   ANTHROPIC_API_KEY     — console.anthropic.com/settings/keys
+#   BRIGHTDATA_API_TOKEN  — brightdata.com → Account → API Token
+#   FIRECRAWL_API_KEY     — firecrawl.dev (optional; enables the 3-way comparison)
 npm install
 npm run demo
 ```
@@ -83,10 +85,11 @@ A **live dashboard** opens automatically at `http://localhost:3456` — shows re
 
 | Variable | Required | Where to get it |
 |----------|----------|-----------------|
-| `ANTHROPIC_API_KEY` | Yes | Provided in submission email (budget-capped for review) |
+| `ANTHROPIC_API_KEY` | Yes | console.anthropic.com/settings/keys (your own) |
 | `BRIGHTDATA_API_TOKEN` | Yes | brightdata.com → Account → API Token (free tier works) |
 | `FIRECRAWL_API_KEY` | No | firecrawl.dev free tier (500 pages/mo) — enables the 3-way comparison |
-| `TARGET_SET` | No | `core` = 3 targets (default, fast). `full` = 9 targets across verticals |
+| `TARGET_SET` | No | `full` = 10 targets across verticals (default). `core` = 3 fast targets |
+| `CONCURRENCY` | No | Targets run at once (default `1`; raise only on a higher API tier) |
 | `MAX_USD` | No | Hard budget cap — run aborts gracefully if exceeded (default: `1.00`) |
 | `PORT` | No | Dashboard port (default: `3456`) |
 | `BRIGHTDATA_GROUPS` | No | Defaults to `browser` |
