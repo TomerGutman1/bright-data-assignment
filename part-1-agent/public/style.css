@@ -1210,6 +1210,14 @@ main {
   letter-spacing: 0.08em;
 }
 
+.compare-note {
+  padding: 0 18px 16px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
 /* ─── Empty state ─────────────────────────────────────────────────────────── */
 .empty-state {
   display: flex;

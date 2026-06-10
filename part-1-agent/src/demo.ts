@@ -72,12 +72,14 @@ function fallbackInsight(rows: ComparisonRow[], fcConfigured: boolean): string {
   const fc  = rows.filter(r => r.firecrawl.dataExtracted).length;
   const bd  = rows.filter(r => r.brightData.success).length;
   const pct = (x: number) => `${Math.round((x / n) * 100)}%`;
-  const avg = (sel: (r: ComparisonRow) => number) => {
-    const v = rows.map(sel).filter(x => x > 0);
+  // Latency averaged over SUCCESSFUL extractions only — a timeout/failure isn't a
+  // "slow success", so its time must not be averaged into the latency figure.
+  const avgOk = (sel: (r: ComparisonRow) => number, ok: (r: ComparisonRow) => boolean) => {
+    const v = rows.filter(ok).map(sel);
     return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length / 1000) : 0;
   };
-  const rawAvg = avg(r => r.baseline.latencyMs);
-  const bdAvg = avg(r => r.brightData.latencyMs);
+  const rawAvg = avgOk(r => r.baseline.latencyMs, r => r.baseline.dataExtracted);
+  const bdAvg = avgOk(r => r.brightData.latencyMs, r => r.brightData.success);
 
   // Name the actual leader by success count — even if it isn't Bright Data
   const board = [
@@ -97,16 +99,20 @@ async function synthesize(rows: ComparisonRow[], budget: BudgetTracker, claudeEx
   const baselineWins = rows.filter(r => r.baseline.dataExtracted).length;
   const fcWins = rows.filter(r => r.firecrawl.dataExtracted).length;
   const bdWins = rows.filter(r => r.brightData.success).length;
-  const avgBase = rows.reduce((s, r) => s + r.baseline.latencyMs, 0) / rows.length;
-  const fcRows = rows.filter(r => r.firecrawl.latencyMs > 0);
-  const avgFc = fcRows.reduce((s, r) => s + r.firecrawl.latencyMs, 0) / (fcRows.length || 1);
-  const avgBd = rows.reduce((s, r) => s + r.brightData.latencyMs, 0) / rows.length;
+  // Latency over SUCCESSFUL extractions only — failures/timeouts are not "slow successes".
+  const meanOk = (sel: (r: ComparisonRow) => number, ok: (r: ComparisonRow) => boolean) => {
+    const v = rows.filter(ok).map(sel);
+    return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0;
+  };
+  const avgBase = meanOk(r => r.baseline.latencyMs, r => r.baseline.dataExtracted);
+  const avgFc = meanOk(r => r.firecrawl.latencyMs, r => r.firecrawl.dataExtracted);
+  const avgBd = meanOk(r => r.brightData.latencyMs, r => r.brightData.success);
 
   const eq = '═'.repeat(TOTAL);
   console.log(`\n${eq}`);
   console.log('  BRIGHT DATA STRESS TEST — FINAL RESULTS');
   console.log(eq);
-  console.log(`\n  Method           Success Rate   Avg Latency   Cost/call`);
+  console.log(`\n  Method           Success Rate   Avg Latency*  Cost/call    (*successful extractions only)`);
   console.log(`  ${'─'.repeat(56)}`);
   console.log(`  Raw HTTP         ${baselineWins}/${rows.length} (${Math.round((baselineWins/rows.length)*100)}%)${' '.repeat(Math.max(1,9-`${baselineWins}/${rows.length}`.length))}      ${(avgBase/1000).toFixed(1)}s         $0.000`);
   if (fcConfigured) console.log(`  Firecrawl        ${fcWins}/${rows.length} (${Math.round((fcWins/rows.length)*100)}%)${' '.repeat(Math.max(1,9-`${fcWins}/${rows.length}`.length))}      ${(avgFc/1000).toFixed(1)}s         ~$0.004`);

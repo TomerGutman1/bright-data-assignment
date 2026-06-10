@@ -314,8 +314,9 @@ function renderFinalComparison(e) {
     requestAnimationFrame(() => { fill.style.width = pct + '%'; });
   });
 
-  // Matrix: every target × every method
-  const avg = sel => { const v = targets.map(sel).filter(x => x > 0); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : 0; };
+  // Matrix: every target × every method. Latency averaged over SUCCESSES only —
+  // a failure/timeout is not a "slow success", so its time isn't averaged in.
+  const avg = (sel, ok) => { const v = targets.filter(t => t && ok(t)).map(sel); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : 0; };
   const table = document.getElementById('compare-matrix');
   table.innerHTML = '';
 
@@ -352,7 +353,7 @@ function renderFinalComparison(e) {
   };
   const sec2s = ms => ms ? `${(ms / 1000).toFixed(1)}s` : '—';
   tfoot.appendChild(frow('Success', [`${e.scoreRaw}/${N}`, ...(fcOn ? [`${e.scoreFirecrawl}/${N}`] : []), `${e.scoreBd}/${N}`]));
-  tfoot.appendChild(frow('Avg latency', [sec2s(avg(t => t.rawLatencyMs)), ...(fcOn ? [sec2s(avg(t => t.fcLatencyMs))] : []), sec2s(avg(t => t.bdLatencyMs))]));
+  tfoot.appendChild(frow('Avg latency*', [sec2s(avg(t => t.rawLatencyMs, t => t.rawSuccess)), ...(fcOn ? [sec2s(avg(t => t.fcLatencyMs, t => t.fcSuccess))] : []), sec2s(avg(t => t.bdLatencyMs, t => t.bdSuccess))]));
   tfoot.appendChild(frow('Cost / call', ['$0.000', ...(fcOn ? ['~$0.004'] : []), '~$0.005']));
   table.appendChild(tfoot);
 }
