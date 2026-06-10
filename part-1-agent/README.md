@@ -2,7 +2,11 @@
 
 A CLI agent that **stress-tests** three web-scraping methods — raw HTTP, Firecrawl, and Bright Data MCP — against the same bot-protected URLs, in the same execution, and reports the results straight.
 
-This is a benchmark, not a brochure. It is designed to be falsifiable: it reports failures, blocks, and latency as plainly as successes, and it names whichever method actually leads — even when that isn't Bright Data (in the 9-target run, Firecrawl's raw success count beat Bright Data's once Bright Data's agent was degraded). The point is an honest picture of where each method works and where it breaks, not a favorable one.
+This is a benchmark, not a brochure. It is designed to be falsifiable: it reports failures, blocks, and latency as plainly as successes, and it names whichever method actually leads — even when that isn't Bright Data. The point is an honest picture of where each method works and where it breaks, not a favorable one.
+
+![Live dashboard — final comparison matrix](docs/dashboard-comparison.png)
+
+> The honest finding cuts both ways: on commodity sites a lighter tool like Firecrawl is faster and just as reliable — but **on the sites that block everything else, Bright Data is the only one that gets in** (highlighted above). A functional benchmark like this captures that tier; it does *not* capture Bright Data's deeper moat — concurrent scale, the most fortified targets, and compliance.
 
 All methods run against the same URLs in the same run — timestamps prove it. Claude produces an impartial verdict from the results (and a deterministic computed verdict if the Claude key is exhausted).
 

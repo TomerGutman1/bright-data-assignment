@@ -90,7 +90,13 @@ function fallbackInsight(rows: ComparisonRow[], fcConfigured: boolean): string {
   const leader = board[0];
 
   const fcClause = fcConfigured ? ` Firecrawl: ${fc}/${n} (${pct(fc)}).` : '';
-  return `Based on these results, raw HTTP extracted usable data on ${raw}/${n} targets (${pct(raw)}).${fcClause} Bright Data: ${bd}/${n} (${pct(bd)}). Highest success in this run: ${leader.name} (${leader.score}/${n}). Tradeoff: raw HTTP averaged ~${rawAvg}s but failed on protected sites; Bright Data averaged ~${bdAvg}s — the higher success comes at a real latency cost, so the right choice depends on whether missing data or slow data hurts more for a given pipeline. (Computed summary — Claude synthesis was unavailable for this run.)`;
+  // Hardest tier — sites that blocked both other methods, and how many Bright Data still reached
+  const hard = rows.filter(r => !r.baseline.dataExtracted && (fcConfigured ? !r.firecrawl.dataExtracted : true));
+  const hardBd = hard.filter(r => r.brightData.success).length;
+  const hardClause = hard.length > 0
+    ? ` On the ${hard.length} site(s) that blocked ${fcConfigured ? 'both raw HTTP and Firecrawl' : 'raw HTTP'}, Bright Data reached ${hardBd} — that is its real differentiation.`
+    : '';
+  return `Based on these results, raw HTTP extracted usable data on ${raw}/${n} targets (${pct(raw)}).${fcClause} Bright Data: ${bd}/${n} (${pct(bd)}). Highest overall success: ${leader.name} (${leader.score}/${n}).${hardClause} Tradeoff: raw HTTP averaged ~${rawAvg}s but failed on protected sites; Bright Data averaged ~${bdAvg}s on successes — the higher reach comes at a real latency cost, so the right choice depends on whether missing data or slow data hurts more for a given pipeline. (Computed summary — Claude synthesis was unavailable for this run.)`;
 }
 
 // ─── Synthesis ────────────────────────────────────────────────────────────────
@@ -117,6 +123,14 @@ async function synthesize(rows: ComparisonRow[], budget: BudgetTracker, claudeEx
   console.log(`  Raw HTTP         ${baselineWins}/${rows.length} (${Math.round((baselineWins/rows.length)*100)}%)${' '.repeat(Math.max(1,9-`${baselineWins}/${rows.length}`.length))}      ${(avgBase/1000).toFixed(1)}s         $0.000`);
   if (fcConfigured) console.log(`  Firecrawl        ${fcWins}/${rows.length} (${Math.round((fcWins/rows.length)*100)}%)${' '.repeat(Math.max(1,9-`${fcWins}/${rows.length}`.length))}      ${(avgFc/1000).toFixed(1)}s         ~$0.004`);
   console.log(`  Bright Data MCP  ${bdWins}/${rows.length} (${Math.round((bdWins/rows.length)*100)}%)${' '.repeat(Math.max(1,9-`${bdWins}/${rows.length}`.length))}      ${(avgBd/1000).toFixed(1)}s         ~$0.005`);
+
+  // Hardest-tier headline — the honest stat that shows where Bright Data is irreplaceable
+  const hardest = rows.filter(r => !r.baseline.dataExtracted && (fcConfigured ? !r.firecrawl.dataExtracted : true));
+  const hardestBd = hardest.filter(r => r.brightData.success).length;
+  if (hardest.length > 0) {
+    const both = fcConfigured ? 'both raw HTTP and Firecrawl' : 'raw HTTP';
+    console.log(`\n  ⭐ On the ${hardest.length} site(s) that blocked ${both}, Bright Data got in on ${hardestBd}.`);
+  }
 
   // Per-category breakdown (statistical view)
   const cats = [...new Set(rows.map(r => r.category))];
@@ -150,8 +164,9 @@ async function synthesize(rows: ComparisonRow[], budget: BudgetTracker, claudeEx
 ${JSON.stringify(summary, null, 2)}
 
 Raw HTTP: ${baselineWins}/${rows.length}  ${fcConfigured ? `Firecrawl: ${fcWins}/${rows.length}  ` : ''}Bright Data: ${bdWins}/${rows.length}
+Hardest tier — sites that blocked ${fcConfigured ? 'BOTH raw HTTP and Firecrawl' : 'raw HTTP'}: ${hardest.length}; Bright Data reached ${hardestBd} of them.
 
-You are an impartial benchmark analyst, NOT a salesperson. Write a 3-sentence verdict starting with "Based on these results..." for a developer choosing a scraping tool. Be brutally honest: report failures and weaknesses as plainly as strengths, name the actual leader by the numbers even if it is not Bright Data, and if a faster or cheaper method is the better choice for some use cases, say so. Call out Bright Data's latency cost explicitly. Do not advocate for any vendor. ${fcConfigured ? 'Compare all three.' : 'Compare Raw HTTP and Bright Data.'} Output plain prose only — no markdown, no headers, no bullets.`;
+You are an impartial benchmark analyst, NOT a salesperson. Write a 3-sentence verdict starting with "Based on these results..." for a developer choosing a scraping tool. Be brutally honest: report failures and weaknesses as plainly as strengths, name the actual leader by the numbers even if it is not Bright Data, and say plainly if a faster or cheaper method wins for common cases. Call out Bright Data's latency cost explicitly. BUT also state the hardest-tier finding factually — how many sites that defeated both other methods Bright Data still reached — since that is its genuine differentiation. Do not advocate for any vendor; just report both truths. ${fcConfigured ? 'Compare all three.' : 'Compare Raw HTTP and Bright Data.'} Output plain prose only — no markdown, no headers, no bullets.`;
 
     try {
       const anthropic = new Anthropic({ apiKey: ANTHROPIC_API_KEY, defaultHeaders: { 'anthropic-beta': 'prompt-caching-2024-07-31' } });

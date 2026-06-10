@@ -294,6 +294,28 @@ function renderFinalComparison(e) {
   const N = e.totalTargets;
   const fcOn = firecrawlConfigured !== false;
 
+  // Hardest tier: sites that blocked BOTH raw HTTP and Firecrawl. How many did
+  // Bright Data still reach? This is the honest stat that surfaces BD's real edge.
+  const hardest = targets.filter(t => t && !t.rawSuccess && (fcOn ? !t.fcSuccess : true));
+  const hardestWonByBd = hardest.filter(t => t.bdSuccess);
+  const headline = document.getElementById('compare-headline');
+  if (headline) {
+    if (hardest.length > 0) {
+      headline.innerHTML = '';
+      const strong = document.createElement('span'); strong.className = 'ch-strong';
+      strong.textContent = `${hardestWonByBd.length}/${hardest.length}`;
+      headline.appendChild(document.createTextNode('On the '));
+      const n = document.createElement('span'); n.className = 'ch-strong'; n.textContent = String(hardest.length);
+      headline.appendChild(n);
+      headline.appendChild(document.createTextNode(fcOn ? ' sites that blocked BOTH raw HTTP and Firecrawl, Bright Data got in on ' : ' sites that blocked raw HTTP, Bright Data got in on '));
+      headline.appendChild(strong);
+      headline.appendChild(document.createTextNode('.'));
+      headline.style.display = 'block';
+    } else {
+      headline.style.display = 'none';
+    }
+  }
+
   // Success-rate bars — each method in its own brand color, no "winner" framing
   const methods = [
     { label: 'Raw HTTP',    score: e.scoreRaw,       color: 'var(--text-muted)' },
@@ -336,7 +358,15 @@ function renderFinalComparison(e) {
   targets.forEach(t => {
     if (!t) return;
     const tr = document.createElement('tr');
-    const nameTd = document.createElement('td'); nameTd.className = 'cmp-target'; nameTd.textContent = t.name; tr.appendChild(nameTd);
+    // Highlight rows only Bright Data cracked — its real differentiation, shown honestly
+    const onlyBd = !t.rawSuccess && (fcOn ? !t.fcSuccess : true) && t.bdSuccess;
+    if (onlyBd) tr.className = 'only-bd';
+    const nameTd = document.createElement('td'); nameTd.className = 'cmp-target'; nameTd.textContent = t.name;
+    if (onlyBd) {
+      const badge = document.createElement('span'); badge.className = 'only-bd-badge'; badge.textContent = 'ONLY BRIGHT DATA';
+      nameTd.appendChild(badge);
+    }
+    tr.appendChild(nameTd);
     tr.appendChild(cell(t.rawSuccess, t.rawLatencyMs));
     if (fcOn) tr.appendChild(cell(t.fcSuccess, t.fcLatencyMs));
     tr.appendChild(cell(t.bdSuccess, t.bdLatencyMs));

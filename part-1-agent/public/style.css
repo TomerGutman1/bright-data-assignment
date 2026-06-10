@@ -1132,11 +1132,44 @@ main {
   overflow: hidden;
 }
 
+.compare-headline {
+  margin: 14px 18px 2px;
+  padding: 12px 14px;
+  background: linear-gradient(90deg, rgba(0,217,126,0.10), rgba(0,217,126,0.02));
+  border: 1px solid rgba(0,217,126,0.30);
+  border-left: 3px solid var(--success);
+  border-radius: 8px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.01em;
+}
+.compare-headline .ch-strong { color: var(--success); font-weight: 800; }
+
 .compare-bars {
   padding: 16px 18px 6px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* "Only Bright Data" rows — the sites that defeat everything else */
+.compare-matrix tr.only-bd td { background: rgba(0,217,126,0.06); }
+.compare-matrix tr.only-bd .cmp-target { color: var(--success); font-weight: 600; }
+.only-bd-badge {
+  display: inline-block;
+  margin-left: 8px;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--success);
+  background: var(--success-dim);
+  border: 1px solid rgba(0,217,126,0.35);
+  border-radius: 3px;
+  padding: 1px 5px;
+  vertical-align: middle;
 }
 .cmp-bar-row {
   display: grid;
