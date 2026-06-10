@@ -239,6 +239,10 @@ export async function runBrightDataAgent(
   const toolsUsed: string[] = [];
   let renderRetries = 0;
   const MAX_RENDER_RETRIES = 3;
+  // Per-target time budget: each method gets up to this long. A flaky/slow target
+  // is reported as a timeout rather than allowed to hang the whole run for minutes.
+  const MAX_TARGET_MS = 120_000;
+  const deadline = t0 + MAX_TARGET_MS;
 
   const cachedTools = buildCachedTools(mcpTools);
   const messages: Anthropic.Messages.MessageParam[] = [
@@ -274,6 +278,23 @@ After completing the task (or determining you cannot), return a JSON object ONLY
         startedAt,
         renderRetried: renderRetries > 0,
         error: `Budget cap $${budget.max.toFixed(2)} reached — run aborted.`,
+      };
+    }
+
+    // Per-target deadline: stop flailing on a slow/flaky target, report it honestly.
+    if (performance.now() >= deadline) {
+      console.log(`  [deadline] ${targetUrl.slice(0, 50)} exceeded ${MAX_TARGET_MS / 1000}s — marking timeout.`);
+      return {
+        url: targetUrl,
+        method: 'bright_data',
+        success: false,
+        contentLength: 0,
+        dataExtracted: [],
+        toolsUsed,
+        latencyMs: Math.round(performance.now() - t0),
+        startedAt,
+        renderRetried: renderRetries > 0,
+        error: `Exceeded ${MAX_TARGET_MS / 1000}s per-target time budget — Bright Data did not return data in time.`,
       };
     }
 
@@ -356,7 +377,10 @@ After completing the task (or determining you cannot), return a JSON object ONLY
       emit({ type: 'tool:call', index: targetIndex, toolName, displayUrl });
       toolsUsed.push(toolName);
 
-      const result: ToolCallResult = await callToolWithTimeout(client, toolName, toolArgs);
+      // Cap each tool call by the time left in the per-target budget (so a call
+      // started near the deadline can't overrun it by the full default timeout).
+      const remainingMs = Math.max(5_000, Math.min(90_000, deadline - performance.now()));
+      const result: ToolCallResult = await callToolWithTimeout(client, toolName, toolArgs, remainingMs);
       let toolOutput: string;
       let toolStatus: 'ok' | 'timeout' | 'error' | 'blocked' = 'ok';
       let truncated = false;
